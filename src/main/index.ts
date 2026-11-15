@@ -1,0 +1,134 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { existsSync } from 'node:fs'
+import { appendFileSync, mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { Store } from './db'
+import { BrowserSource, detectBrowser } from './browser'
+import { HLTV } from './hltv'
+import { Downloads } from './downloads'
+import { cleanStaging, detectGame, playDemo } from './game'
+import electronUpdater from 'electron-updater'
+import { Updates } from './updates'
+import type { AppState, DemoFile, DownloadTask, Team } from '../shared/types'
+
+app.setName('CS Demo Hub')
+app.setPath('userData', join(app.getPath('appData'), 'CS Demo Hub'))
+if (process.env.CS_DEMO_TEST_DATA) app.setPath('userData', resolve(process.env.CS_DEMO_TEST_DATA))
+let window: BrowserWindow | undefined; let store: Store; let source: BrowserSource; let hltv: HLTV; let downloads: Downloads
+let activity = ''; let verification = false; let busyCount = 0; let quitting = false; let closing = false
+let activeEventId: number | undefined
+let updates: Updates
+const timers: NodeJS.Timeout[] = []
+function state(): AppState { return { settings: store.settings, recent: store.recent, events: store.events, downloads: store.tasks.map(t => ({ ...t, files: t.files.map(f => ({ ...f, missing: !existsSync(f.path) })) })), refresh: store.refresh, activity, verification, busy: busyCount > 0 || !!activity, version: app.getVersion(), update: updates.state } }
+function changed(): void { if (!closing && store && window && !window.isDestroyed()) window.webContents.send('hub:state', state()) }
+function log(error: unknown): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${(error as Error)?.stack || error}\n`) } catch {} }
+function integer(value: unknown): number { if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new Error('无效的编号'); return value }
+function query(value: unknown): string { if (typeof value !== 'string' || value.trim().length < 2 || value.length > 100) throw new Error('请输入 2–100 个字符进行搜索'); return value.trim() }
+function fileById(value: unknown): DemoFile { if (typeof value !== 'string') throw new Error('无效的文件编号'); const file = store.tasks.flatMap(t => t.files).find(f => f.id === value); if (!file) throw new Error('Demo 文件不存在'); return file }
+function register(name: string, fn: (...args: any[]) => unknown): void {
+  ipcMain.handle(`hub:${name}`, async (event, ...args) => {
+    if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('请求来源不受信任')
+    if (closing) throw new Error('软件正在退出')
+    try { return await fn(...args) } catch (e) { log(e); throw new Error((e as Error).message) }
+  })
+}
+async function work<T>(fn: () => Promise<T>): Promise<T> { busyCount++; changed(); try { return await fn() } finally { busyCount--; changed() } }
+function handlers(): void {
+  register('state', () => state())
+  register('refresh', () => work(async () => { await hltv.refreshRecent(); return state() }))
+  register('searchTeams', q => work(() => hltv.searchTeams(query(q))))
+  register('follow', (team: Team, enabled: boolean) => {
+    const id = integer(team?.id); const name = typeof team.name === 'string' ? team.name.slice(0, 100).trim() : ''; if (!name || typeof enabled !== 'boolean') throw new Error('无效的队伍信息')
+    const s = store.settings; s.followedTeams = s.followedTeams.filter(t => t.id !== id)
+    if (enabled) s.followedTeams.push({ id, name, logo: typeof team.logo === 'string' && team.logo.startsWith('https://') ? team.logo : undefined })
+    store.settings = s; changed(); if (enabled) void work(() => hltv.refreshRecent()).catch(log); return state()
+  })
+  register('events', (kind: string, offset = 0, year?: number, month?: number) => work(async () => {
+    if (!['ongoing', 'past'].includes(kind) || !Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) throw new Error('无效的赛事分页参数')
+    if (year !== undefined && (!Number.isInteger(year) || year < 2023 || year > new Date().getFullYear())) throw new Error('年份超出 CS2 赛事范围')
+    if (month !== undefined && (!year || !Number.isInteger(month) || month < 1 || month > 12)) throw new Error('无效月份')
+    return hltv.events(kind as 'ongoing' | 'past', offset, year, month)
+  }))
+  register('searchEvents', q => work(() => hltv.searchEvents(query(q))))
+  register('event', (id: number, force = false) => work(async () => { activeEventId = integer(id); return hltv.event(id, force === true) }))
+  register('detail', id => work(() => hltv.detail(integer(id))))
+  register('eventForMatch', id => work(async () => { const result = await hltv.eventForMatch(integer(id)); activeEventId = result.event.id; return result }))
+  register('download', (id, index) => work(async () => {
+    if (!store.settings.libraryDir) await chooseDirectory()
+    if (!store.settings.libraryDir) return state()
+    if (!Number.isSafeInteger(index) || index < 0 || index > 50) throw new Error('无效的下载源')
+    downloads.add(await hltv.detail(integer(id)), index); return state()
+  }))
+  register('task', async (id, action) => {
+    if (typeof id !== 'string' || !['pause', 'resume', 'cancel', 'retry', 'delete'].includes(action)) throw new Error('无效的下载操作')
+    if (action === 'delete') { const t = store.get<DownloadTask>('task', id); if (!t) throw new Error('任务不存在'); const r = await dialog.showMessageBox(window!, { type: 'warning', title: '删除 Demo', message: `删除 ${t.matchLabel} 的下载文件与记录？`, detail: '此操作只删除该任务管理的文件，无法撤销。', buttons: ['保留', '删除'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return state() }
+    await downloads.action(id, action); return state()
+  })
+  register('chooseDirectory', async () => { await chooseDirectory(); return state() })
+  register('choosePath', async kind => {
+    if (!['steamPath', 'gamePath', 'browserPath'].includes(kind)) throw new Error('无效的路径类型')
+    const r = await dialog.showOpenDialog(window!, { title: kind === 'gamePath' ? '选择 CS2 根目录（包含 game 子目录）' : kind === 'steamPath' ? '选择 steam.exe' : '选择 chrome.exe', properties: kind === 'gamePath' ? ['openDirectory'] : ['openFile'], ...(kind === 'gamePath' ? {} : { filters: [{ name: '可执行文件', extensions: ['exe'] }] }) })
+    if (!r.canceled) { const p = r.filePaths[0]; if (kind === 'gamePath' ? !existsSync(join(p, 'game', 'bin', 'win64', 'cs2.exe')) : !new RegExp(kind === 'steamPath' ? '[\\\\/]steam\\.exe$' : '[\\\\/]chrome\\.exe$', 'i').test(p)) throw new Error('选择的路径无效，请检查文件或目录'); store.settings = { ...store.settings, [kind]: p }; changed() }
+    return state()
+  })
+  register('detect', async () => { store.settings = { ...await detectGame(store.settings), browserPath: detectBrowser() || store.settings.browserPath }; changed(); return state() })
+  register('play', async id => { const result = await playDemo(fileById(id), store.settings); if (!result.started) clipboard.writeText(result.command); return result })
+  register('openFile', id => { const file = fileById(id); if (!existsSync(file.path)) throw new Error('文件已被移动或删除'); shell.showItemInFolder(file.path) })
+  register('openHLTV', id => { const m = store.match(integer(id)); if (!m) throw new Error('比赛不存在'); return shell.openExternal(`https://www.hltv.org/matches/${m.id}/match`) })
+  register('showVerification', () => source.show())
+  register('checkUpdate', () => updates.check())
+  register('downloadUpdate', () => updates.download())
+  register('openReleases', () => shell.openExternal('https://github.com/huof2034/cs-demo-hub/releases/latest'))
+  register('installUpdate', async () => {
+    updates.assertReady()
+    if (downloads.working) {
+      const r = await dialog.showMessageBox(window!, { type: 'question', title: '重启并安装更新', message: '安装更新需要退出软件', detail: '下载将暂停，解压会在完成后退出。更新后可以继续下载，已保存的 Demo 和设置会保留。', buttons: ['稍后安装', '暂停并安装'], defaultId: 0, cancelId: 0 })
+      if (r.response !== 1) return
+    }
+    await shutdown(true)
+  })
+}
+async function chooseDirectory(): Promise<void> { const r = await dialog.showOpenDialog(window!, { title: '选择 Demo 保存目录', properties: ['openDirectory', 'createDirectory'] }); if (!r.canceled) { store.settings = { ...store.settings, libraryDir: r.filePaths[0] }; changed() } }
+async function shutdown(installUpdate = false): Promise<void> {
+  if (closing) return
+  closing = true; timers.forEach(clearInterval)
+  await source.close(); await downloads.close(); await cleanStaging(store.settings.gamePath).catch(log); store.close(); quitting = true
+  if (installUpdate) updates.install()
+  else app.quit()
+}
+async function boot(): Promise<void> {
+  store = new Store(join(app.getPath('userData'), 'hub.sqlite'))
+  store.settings = { ...await detectGame(store.settings), browserPath: /[\\/]chrome\.exe$/i.test(store.settings.browserPath) ? store.settings.browserPath : detectBrowser() }
+  source = new BrowserSource(join(app.getPath('userData'), 'hltv-browser'), () => store.settings.browserPath, (text, v) => { activity = text; verification = v; changed() })
+  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed)
+  updates = new Updates(electronUpdater.autoUpdater, app.isPackaged && process.platform === 'win32' && !process.env.CS_DEMO_NO_AUTO_UPDATE, changed, log)
+  handlers()
+  app.setAppUserModelId('top.huof2034.csdemo')
+  nativeTheme.themeSource = 'dark'
+  window = new BrowserWindow({ width: 1440, height: 950, minWidth: 1080, minHeight: 720, backgroundColor: '#17191c', title: 'CS Demo Hub', titleBarStyle: 'hidden', titleBarOverlay: { color: '#141619', symbolColor: '#bac0c8', height: 39 }, icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'), autoHideMenuBar: true, webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', e => e.preventDefault())
+  window.on('close', e => {
+    if (quitting) return
+    e.preventDefault()
+    void (async () => {
+      if (closing) return
+      if (downloads.working) { const r = await dialog.showMessageBox(window!, { type: 'question', title: '暂停下载并退出？', message: '还有下载或解压任务正在进行', detail: '退出会暂停下载，解压会在安全完成后退出；下次打开可继续。', buttons: ['返回继续', '暂停并退出'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return }
+      await shutdown()
+    })().catch(log)
+  })
+  if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else await window.loadFile(join(__dirname, '../renderer/index.html'))
+  await cleanStaging(store.settings.gamePath).catch(log)
+  if (!process.env.CS_DEMO_NO_AUTO_REFRESH) void work(() => hltv.refreshRecent()).catch(log)
+  if (app.isPackaged && !process.env.CS_DEMO_NO_AUTO_UPDATE) timers.push(setTimeout(() => { void updates.check().catch(log) }, 8000))
+  timers.push(setInterval(() => { void work(async () => { await hltv.refreshRecent(); if (activeEventId && store.get<any>('event', activeEventId)?.status === 'ongoing') await hltv.event(activeEventId, true) }).catch(log) }, 30 * 60_000))
+  timers.push(setInterval(() => { void cleanStaging(store.settings.gamePath).catch(log) }, 60_000))
+}
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => { if (window) { if (window.isMinimized()) window.restore(); window.focus() } })
+  app.whenReady().then(boot).catch(e => { log(e); dialog.showErrorBox('CS Demo Hub 启动失败', (e as Error).message); app.exit(1) })
+  app.on('before-quit', e => { if (!quitting && store) { e.preventDefault(); void shutdown() } })
+  process.on('uncaughtException', log); process.on('unhandledRejection', log)
+}

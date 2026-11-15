@@ -1,0 +1,15 @@
+node_modules/
+out/
+release/
+.test-data/
+*.log
+*.sqlite*
+*.dem
+.env
+.env.*
+NVIDIA Corporation/
+# Local handoff and machine-specific acceptance notes are retained locally.
+DeepSeek接手日志_2026-11-15.md
+自动播放修复记录_2026-11-15.md
+验收记录.md
+下载提速评估.md

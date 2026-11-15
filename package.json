@@ -1,0 +1,103 @@
+{
+  "name": "cs-demo-hub",
+  "version": "1.1.0",
+  "private": true,
+  "description": "CS Demo Hub - HLTV 比赛 Demo 下载与播放工具",
+  "author": "CS Demo Hub",
+  "license": "MIT",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "npm run typecheck && electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "smoke": "node scripts/smoke.cjs",
+    "test:downloads": "node scripts/build-check.mjs && electron .test-data/runtime/download-check.js",
+    "test:packaged": "node scripts/packaged-smoke.cjs",
+    "test:installer": "node scripts/installer-check.cjs",
+    "test:visual": "node scripts/visual-check.cjs",
+    "test:updates": "npm run build && node scripts/update-check.cjs",
+    "release": "node scripts/publish-release.cjs"
+  },
+  "dependencies": {
+    "cheerio": "1.2.0",
+    "electron-updater": "6.8.12",
+    "lucide-react": "0.468.0",
+    "playwright-core": "1.65.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.3.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.0"
+  },
+  "build": {
+    "appId": "top.huof2034.csdemo",
+    "productName": "CS Demo Hub",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json",
+      "LICENSE"
+    ],
+    "win": {
+      "target": "nsis",
+      "artifactName": "CS-Demo-Hub-Setup-${version}-${arch}.${ext}",
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true
+    },
+    "extraResources": [
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.md",
+        "to": "THIRD-PARTY-NOTICES.md"
+      },
+      {
+        "from": "resources/7zip",
+        "to": "7zip"
+      }
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "huof2034",
+        "repo": "cs-demo-hub",
+        "releaseType": "release"
+      }
+    ],
+    "electronUpdaterCompatibility": ">=6.8.12 <7"
+  },
+  "overrides": {
+    "minimatch": "^11.0.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/huof2034/cs-demo-hub.git"
+  },
+  "homepage": "https://github.com/huof2034/cs-demo-hub#readme",
+  "bugs": {
+    "url": "https://github.com/huof2034/cs-demo-hub/issues"
+  }
+}

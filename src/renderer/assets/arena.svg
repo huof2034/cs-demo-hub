@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="320" viewBox="0 0 720 320" fill="none">
+  <!-- Original abstract level plan. No game assets or third-party artwork. -->
+  <g stroke="#959b91" stroke-opacity=".22" stroke-width="1.5">
+    <path d="M208-20V52H290V118H346V180H300V244H218V340M232-20V28H314V94H370V204H324V268H242V340"/>
+    <path d="M462-20V46H564V122H624V204H558V272H484V340M486-20V22H588V98H648V228H582V296H508V340"/>
+    <path d="M314 118H432V66H462M324 244H410V272H484M370 152H528V204H558M410 244V204H454V244H484"/>
+    <path d="M564 46H720M588 70H720M624 156H720M648 180H720M582 272H720M582 296H720"/>
+    <rect x="386" y="88" width="28" height="34"/><rect x="506" y="78" width="32" height="32"/>
+    <rect x="512" y="216" width="22" height="32"/><path d="M252 68H278V98H252ZM258 196H282V224H258Z"/>
+  </g>
+  <g stroke="#d4a16f" stroke-opacity=".3"><circle cx="426" cy="170" r="59" stroke-dasharray="3 6"/><path d="M425 130V210M385 170H465" stroke-opacity=".2"/></g>
+  <circle cx="426" cy="170" r="4" fill="#e8a36b"/>
+  <path d="M495 124L542 138L515 160Z" fill="#e8a36b" fill-opacity=".12"/>
+</svg>

@@ -1,0 +1,45 @@
+export interface Team { id: number; name: string; logo?: string }
+export interface EventInfo { id: number; name: string; logo?: string; start?: number; end?: number; status: 'ongoing' | 'past'; location?: string }
+export interface MatchMap { name: string; score1?: number; score2?: number; played: boolean }
+export interface DemoSource { name: string; url: string }
+export interface Match {
+  id: number; url: string; date: number; team1: Team; team2: Team;
+  score1: number; score2: number; format: string; stars: number;
+  event: { id?: number; name: string }; followedTeamIds: number[];
+  demoStatus: 'unknown' | 'available' | 'unavailable'; maps?: MatchMap[]; demos?: DemoSource[]; detailAt?: number;
+}
+export interface DownloadSegment { start: number; end: number; done: number }
+export interface DownloadTask {
+  id: string; matchId: number; matchLabel: string; source: DemoSource; directory: string;
+  state: 'queued' | 'downloading' | 'paused' | 'extracting' | 'completed' | 'failed' | 'cancelled';
+  bytes: number; total: number; speed: number; filename?: string; etag?: string; modified?: string;
+  segments?: DownloadSegment[];
+  error?: string; createdAt: number; files: DemoFile[];
+}
+export interface DemoFile { id: string; taskId: string; matchId: number; name: string; path: string; map?: string; bytes: number; missing?: boolean }
+export interface Settings { libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[] }
+export interface RefreshInfo { at?: number; complete: boolean; error?: string; count?: number }
+export interface UpdateState {
+  status: 'idle' | 'disabled' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
+  version?: string; percent?: number; transferred?: number; total?: number; message?: string; checkedAt?: number;
+}
+export interface AppState {
+  settings: Settings; recent: Match[]; events: EventInfo[]; downloads: DownloadTask[];
+  refresh: RefreshInfo; busy: boolean; activity: string; verification: boolean; version: string; update: UpdateState;
+}
+export interface EventPage { events: EventInfo[]; hasMore: boolean }
+export interface EventMatches { event: EventInfo; matches: Match[]; refresh: RefreshInfo }
+export interface HubAPI {
+  state(): Promise<AppState>; refresh(): Promise<AppState>;
+  searchTeams(query: string): Promise<Team[]>; follow(team: Team, enabled: boolean): Promise<AppState>;
+  events(kind: 'ongoing' | 'past', offset?: number, year?: number, month?: number): Promise<EventPage>;
+  searchEvents(query: string): Promise<EventInfo[]>; event(id: number, force?: boolean): Promise<EventMatches>;
+  detail(id: number): Promise<Match>; eventForMatch(id: number): Promise<EventMatches>;
+  download(matchId: number, sourceIndex: number): Promise<AppState>;
+  task(id: string, action: 'pause' | 'resume' | 'cancel' | 'retry' | 'delete'): Promise<AppState>;
+  chooseDirectory(): Promise<AppState>; choosePath(kind: 'steamPath' | 'gamePath' | 'browserPath'): Promise<AppState>;
+  detect(): Promise<AppState>; play(fileId: string): Promise<{ command: string; started: boolean; message: string }>;
+  openFile(fileId: string): Promise<void>; openHLTV(matchId: number): Promise<void>;
+  showVerification(): Promise<void>; onState(callback: (state: AppState) => void): () => void;
+  checkUpdate(): Promise<UpdateState>; downloadUpdate(): Promise<UpdateState>; installUpdate(): Promise<void>; openReleases(): Promise<void>;
+}
