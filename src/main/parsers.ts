@@ -68,7 +68,7 @@ export function parseEvent(html: string, id: number, old?: EventInfo): EventInfo
 export function parseSearch(json: string, type: 'teams' | 'events'): (Team | EventInfo)[] {
   const raw = JSON.parse(json); const groups = Array.isArray(raw) ? raw : [raw]
   const items = groups.flatMap(x => Array.isArray(x?.[type]) ? x[type] : [])
-  return items.filter(x => Number(x.id) > 0 && (x.name || x.title)).map(x => type === 'teams' ? { id: Number(x.id), name: String(x.name || x.title), logo: x.logo } : { id: Number(x.id), name: String(x.name || x.title), logo: x.logo, status: 'past' as const })
+  return items.filter(x => Number(x.id) > 0 && (x.name || x.title)).map(x => type === 'teams' ? { id: Number(x.id), name: String(x.name || x.title), logo: x.teamLogoDay || x.logo } : { id: Number(x.id), name: String(x.name || x.title), logo: x.eventLogo || x.logo, status: 'past' as const })
 }
 export function safeName(input: string): string { return input.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100).replace(/^\.+/, '_') || 'demo' }
 export function mapFromName(name: string): string | undefined { return name.toLowerCase().match(/(?:^|[^a-z])(ancient|anubis|cache|dust2|inferno|mirage|nuke|overpass|train|vertigo|tuscan|season|cobblestone)(?:[^a-z]|$)/)?.[1] }

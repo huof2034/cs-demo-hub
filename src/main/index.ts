@@ -7,14 +7,17 @@ import { BrowserSource, detectBrowser } from './browser'
 import { HLTV } from './hltv'
 import { Downloads } from './downloads'
 import { cleanStaging, detectGame, playDemo } from './game'
+import { Library } from './library'
+import { rank, teamIndex, eventIndex } from './suggest'
+import { DEFAULT_RETENTION_DAYS, clampRetention } from './retention'
 import electronUpdater from 'electron-updater'
 import { Updates } from './updates'
-import type { AppState, DemoFile, DownloadTask, Team } from '../shared/types'
+import type { AppState, DemoFile, DownloadTask, Match, Team } from '../shared/types'
 
 app.setName('CS Demo Hub')
 app.setPath('userData', join(app.getPath('appData'), 'CS Demo Hub'))
 if (process.env.CS_DEMO_TEST_DATA) app.setPath('userData', resolve(process.env.CS_DEMO_TEST_DATA))
-let window: BrowserWindow | undefined; let store: Store; let source: BrowserSource; let hltv: HLTV; let downloads: Downloads
+let window: BrowserWindow | undefined; let store: Store; let source: BrowserSource; let hltv: HLTV; let downloads: Downloads; let library: Library
 let activity = ''; let verification = false; let busyCount = 0; let quitting = false; let closing = false
 let activeEventId: number | undefined
 let updates: Updates
@@ -22,6 +25,7 @@ const timers: NodeJS.Timeout[] = []
 function state(): AppState { return { settings: store.settings, recent: store.recent, events: store.events, downloads: store.tasks.map(t => ({ ...t, files: t.files.map(f => ({ ...f, missing: !existsSync(f.path) })) })), refresh: store.refresh, activity, verification, busy: busyCount > 0 || !!activity, version: app.getVersion(), update: updates.state } }
 function changed(): void { if (!closing && store && window && !window.isDestroyed()) window.webContents.send('hub:state', state()) }
 function log(error: unknown): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${(error as Error)?.stack || error}\n`) } catch {} }
+function note(text: string): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${text}\n`) } catch {} }
 function integer(value: unknown): number { if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new Error('无效的编号'); return value }
 function query(value: unknown): string { if (typeof value !== 'string' || value.trim().length < 2 || value.length > 100) throw new Error('请输入 2–100 个字符进行搜索'); return value.trim() }
 function fileById(value: unknown): DemoFile { if (typeof value !== 'string') throw new Error('无效的文件编号'); const file = store.tasks.flatMap(t => t.files).find(f => f.id === value); if (!file) throw new Error('Demo 文件不存在'); return file }
@@ -50,6 +54,34 @@ function handlers(): void {
     return hltv.events(kind as 'ongoing' | 'past', offset, year, month)
   }))
   register('searchEvents', q => work(() => hltv.searchEvents(query(q))))
+  register('suggest', (kind: unknown, value: unknown) => {
+    if (kind !== 'teams' && kind !== 'events') throw new Error('无效的联想类型')
+    const text = typeof value === 'string' ? value.trim() : ''
+    if (text.length < 1 || text.length > 60) return []
+    const matches = store.all<Match>('match')
+    return rank(kind === 'teams' ? teamIndex(matches, store.settings.followedTeams) : eventIndex(matches, store.events), text, 8)
+  })
+  register('deleteFiles', async (ids: unknown) => {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => typeof id !== 'string')) throw new Error('无效的删除请求')
+    const selected = [...new Set(ids as string[])].map(id => library.locate(id)).filter((found): found is NonNullable<typeof found> => Boolean(found))
+    if (!selected.length) throw new Error('选中的 Demo 已不存在，请刷新后重试')
+    const size = selected.reduce((sum, found) => sum + (Number(found.file.bytes) || 0), 0)
+    const r = await dialog.showMessageBox(window!, { type: 'warning', title: '删除本地 Demo', message: `删除选中的 ${selected.length} 个 Demo？`, detail: `共 ${(size / 1024 ** 2).toFixed(1)} MB。文件会从磁盘删除且无法恢复；收藏只影响自动清理，手动删除仍会生效。`, buttons: ['取消', '删除'], defaultId: 0, cancelId: 0 })
+    if (r.response !== 1) return state()
+    const result = await library.remove(selected.map(found => found.file.id))
+    note(`手动删除：${result.files} 个 Demo，${(result.bytes / 1024 ** 2).toFixed(1)} MB`)
+    changed(); return state()
+  })
+  register('favoriteFile', (id: unknown, favorite: unknown) => {
+    if (typeof id !== 'string' || typeof favorite !== 'boolean') throw new Error('无效的收藏请求')
+    library.favorite(id, favorite); changed(); return state()
+  })
+  register('setRetention', (days: unknown) => {
+    const value = clampRetention(days)
+    store.settings = { ...store.settings, retentionDays: value }; changed()
+    void cleanupLibrary().catch(log)
+    return state()
+  })
   register('event', (id: number, force = false) => work(async () => { activeEventId = integer(id); return hltv.event(id, force === true) }))
   register('detail', id => work(() => hltv.detail(integer(id))))
   register('eventForMatch', id => work(async () => { const result = await hltv.eventForMatch(integer(id)); activeEventId = result.event.id; return result }))
@@ -89,6 +121,11 @@ function handlers(): void {
   })
 }
 async function chooseDirectory(): Promise<void> { const r = await dialog.showOpenDialog(window!, { title: '选择 Demo 保存目录', properties: ['openDirectory', 'createDirectory'] }); if (!r.canceled) { store.settings = { ...store.settings, libraryDir: r.filePaths[0] }; changed() } }
+async function cleanupLibrary(): Promise<void> {
+  if (!store || closing) return
+  const result = await library.cleanup(store.settings.retentionDays ?? DEFAULT_RETENTION_DAYS)
+  if (result.files) { note(`自动清理：删除 ${result.files} 个超过保留期的 Demo，共 ${(result.bytes / 1024 ** 2).toFixed(1)} MB`); changed() }
+}
 async function shutdown(installUpdate = false): Promise<void> {
   if (closing) return
   closing = true; timers.forEach(clearInterval)
@@ -99,8 +136,9 @@ async function shutdown(installUpdate = false): Promise<void> {
 async function boot(): Promise<void> {
   store = new Store(join(app.getPath('userData'), 'hub.sqlite'))
   store.settings = { ...await detectGame(store.settings), browserPath: /[\\/]chrome\.exe$/i.test(store.settings.browserPath) ? store.settings.browserPath : detectBrowser() }
+  if (store.settings.retentionDays === undefined) store.settings = { ...store.settings, retentionDays: DEFAULT_RETENTION_DAYS }
   source = new BrowserSource(join(app.getPath('userData'), 'hltv-browser'), () => store.settings.browserPath, (text, v) => { activity = text; verification = v; changed() })
-  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed)
+  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed); library = new Library(store)
   updates = new Updates(electronUpdater.autoUpdater, app.isPackaged && process.platform === 'win32' && !process.env.CS_DEMO_NO_AUTO_UPDATE, changed, log)
   handlers()
   app.setAppUserModelId('top.huof2034.csdemo')
@@ -120,10 +158,12 @@ async function boot(): Promise<void> {
   if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)
   else await window.loadFile(join(__dirname, '../renderer/index.html'))
   await cleanStaging(store.settings.gamePath).catch(log)
+  void cleanupLibrary().catch(log)
   if (!process.env.CS_DEMO_NO_AUTO_REFRESH) void work(() => hltv.refreshRecent()).catch(log)
   if (app.isPackaged && !process.env.CS_DEMO_NO_AUTO_UPDATE) timers.push(setTimeout(() => { void updates.check().catch(log) }, 8000))
   timers.push(setInterval(() => { void work(async () => { await hltv.refreshRecent(); if (activeEventId && store.get<any>('event', activeEventId)?.status === 'ongoing') await hltv.event(activeEventId, true) }).catch(log) }, 30 * 60_000))
   timers.push(setInterval(() => { void cleanStaging(store.settings.gamePath).catch(log) }, 60_000))
+  timers.push(setInterval(() => { void cleanupLibrary().catch(log) }, 6 * 3600_000))
 }
 if (!app.requestSingleInstanceLock()) app.quit()
 else {

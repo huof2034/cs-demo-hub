@@ -45,16 +45,41 @@ export class HLTV {
     const html = await this.browser.read(old.url, '正在读取地图与 Demo 信息…')
     const m = this.db.saveMatch(parseMatch(html, old)); this.changed(); return m
   }
-  async searchTeams(query: string): Promise<Team[]> { return parseSearch(await this.browser.read(`${BASE}/search?term=${encodeURIComponent(query)}`, '正在搜索队伍…'), 'teams') as Team[] }
+  private searchCache = new Map<string, { at: number; value: Team[] | EventInfo[] }>()
+  private searchKey(kind: 'teams' | 'events', query: string): string { return `${kind}:${query.trim().toLowerCase()}` }
+  private cached<T>(key: string): T | undefined { const hit = this.searchCache.get(key); return hit && Date.now() - hit.at < 10 * 60_000 ? hit.value as T : undefined }
+  /**
+   * 搜索走页内 fetch 而不是整页导航：同样使用专用 Chrome 的登录态与 Cookie，
+   * 但省掉导航和 3 秒冷却；同一关键词 10 分钟内直接命中缓存。
+   */
+  async searchTeams(query: string): Promise<Team[]> {
+    const key = this.searchKey('teams', query)
+    const hit = this.cached<Team[]>(key); if (hit) return hit
+    const json = await this.browser.fetchText(`${BASE}/search?term=${encodeURIComponent(query.trim())}`, '正在搜索队伍…')
+    const teams = parseSearch(json, 'teams') as Team[]
+    this.searchCache.set(key, { at: Date.now(), value: teams })
+    return teams
+  }
   async searchEvents(query: string): Promise<EventInfo[]> {
-    const items = parseSearch(await this.browser.read(`${BASE}/search?term=${encodeURIComponent(query)}`, '正在搜索赛事…'), 'events') as EventInfo[]
-    const filtered: EventInfo[] = []
-    for (const item of items) {
+    const key = this.searchKey('events', query)
+    const hit = this.cached<EventInfo[]>(key); if (hit) return hit
+    const json = await this.browser.fetchText(`${BASE}/search?term=${encodeURIComponent(query.trim())}`, '正在搜索赛事…')
+    // 搜索结果只带名称，没有日期；并发核对前 8 个赛事的日期，避免逐条等待整页导航。
+    const items = (parseSearch(json, 'events') as EventInfo[]).slice(0, 8)
+    const cutoff = Date.parse('2023-09-27')
+    const resolved = await Promise.all(items.map(async item => {
       let info = this.db.get<EventInfo>('event', item.id)
-      if (!info?.start && !info?.end) info = parseEvent(await this.browser.read(`${BASE}/events/${item.id}/event`, `核对 ${item.name} 的赛事日期…`), item.id, item)
-      if ((info.end ?? info.start ?? 0) >= Date.parse('2023-09-27')) { this.db.put('event', item.id, info); filtered.push(info) }
-    }
-    this.changed(); return filtered.sort((a, b) => (b.start ?? 0) - (a.start ?? 0))
+      if (!info?.start && !info?.end) {
+        try {
+          info = parseEvent(await this.browser.fetchText(`${BASE}/events/${item.id}/event`, `核对 ${item.name} 的赛事日期…`), item.id, item)
+          this.db.put('event', item.id, info)
+        } catch { return item }
+      }
+      return (info.end ?? info.start ?? 0) >= cutoff ? info : undefined
+    }))
+    const events = resolved.filter((item): item is EventInfo => Boolean(item)).sort((a, b) => (b.start ?? 0) - (a.start ?? 0))
+    this.searchCache.set(key, { at: Date.now(), value: events })
+    this.changed(); return events
   }
   async events(kind: 'ongoing' | 'past', offset = 0, year?: number, month?: number): Promise<EventPage> {
     const params = new URLSearchParams()

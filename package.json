@@ -1,6 +1,6 @@
 {
   "name": "cs-demo-hub",
-  "version": "1.1.0",
+  "version": "1.5.0",
   "private": true,
   "description": "CS Demo Hub - HLTV 比赛 Demo 下载与播放工具",
   "author": "CS Demo Hub",
@@ -15,6 +15,8 @@
     "dist": "npm run build && electron-builder --win nsis --x64 --publish never",
     "smoke": "node scripts/smoke.cjs",
     "test:downloads": "node scripts/build-check.mjs && electron .test-data/runtime/download-check.js",
+    "test:browser": "node scripts/browser-visibility-check.mjs",
+    "test:library": "node scripts/build-check.mjs library-check && electron .test-data/runtime/library-check.js",
     "test:packaged": "node scripts/packaged-smoke.cjs",
     "test:installer": "node scripts/installer-check.cjs",
     "test:visual": "node scripts/visual-check.cjs",

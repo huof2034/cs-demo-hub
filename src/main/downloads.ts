@@ -97,7 +97,7 @@ export class Downloads {
       const { rename } = await import('node:fs/promises'); await rename(part, archive)
     }
     signal.throwIfAborted(); t.state = 'extracting'; t.speed = 0; this.save(t)
-    t.files = await extractDemos(archive, t.directory, t.id, t.matchId)
+    t.files = (await extractDemos(archive, t.directory, t.id, t.matchId)).map(file => ({ ...file, createdAt: Date.now() }))
     if (!filename.toLowerCase().endsWith('.dem')) await rm(archive, { force: true })
     t.state = 'completed'; t.error = undefined; t.speed = 0; this.save(t)
   }

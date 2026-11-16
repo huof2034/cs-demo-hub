@@ -16,8 +16,8 @@ export interface DownloadTask {
   segments?: DownloadSegment[];
   error?: string; createdAt: number; files: DemoFile[];
 }
-export interface DemoFile { id: string; taskId: string; matchId: number; name: string; path: string; map?: string; bytes: number; missing?: boolean }
-export interface Settings { libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[] }
+export interface DemoFile { id: string; taskId: string; matchId: number; name: string; path: string; map?: string; bytes: number; missing?: boolean; createdAt?: number; favorite?: boolean }
+export interface Settings { libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[]; retentionDays?: number }
 export interface RefreshInfo { at?: number; complete: boolean; error?: string; count?: number }
 export interface UpdateState {
   status: 'idle' | 'disabled' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
@@ -42,4 +42,8 @@ export interface HubAPI {
   openFile(fileId: string): Promise<void>; openHLTV(matchId: number): Promise<void>;
   showVerification(): Promise<void>; onState(callback: (state: AppState) => void): () => void;
   checkUpdate(): Promise<UpdateState>; downloadUpdate(): Promise<UpdateState>; installUpdate(): Promise<void>; openReleases(): Promise<void>;
+  suggest(kind: 'teams' | 'events', query: string): Promise<Team[] | EventInfo[]>;
+  deleteFiles(ids: string[]): Promise<AppState>;
+  favoriteFile(id: string, favorite: boolean): Promise<AppState>;
+  setRetention(days: number): Promise<AppState>;
 }
