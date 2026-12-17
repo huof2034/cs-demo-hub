@@ -57,7 +57,7 @@ let activity = ''; let verification = false; let busyCount = 0; let quitting = f
 let activeEventId: number | undefined
 let updates: Updates
 const timers: NodeJS.Timeout[] = []
-function state(): AppState { return { settings: store.settings, recent: store.recent, events: store.events, downloads: store.tasks.map(t => ({ ...t, files: t.files.map(f => ({ ...f, missing: !existsSync(f.path) })) })), refresh: store.refresh, activity, verification, busy: busyCount > 0 || !!activity, version: app.getVersion(), update: updates.state } }
+function state(): AppState { return { settings: store.settings, recent: store.recent, events: store.events, downloads: store.tasks.map(t => ({ ...t, files: t.files.map(f => ({ ...f, inProject:studio.inProject(t.matchId), kept:studio.storage.keep&&studio.inProject(t.matchId), missing: !existsSync(f.path) })) })), refresh: store.refresh, activity, verification, busy: busyCount > 0 || !!activity, version: app.getVersion(), update: updates.state } }
 function changed(): void { if (!closing && store && window && !window.isDestroyed()) window.webContents.send('hub:state', state()) }
 function log(error: unknown): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${(error as Error)?.stack || error}\n`) } catch {} }
 function note(text: string): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${text}\n`) } catch {} }
@@ -74,8 +74,18 @@ function register(name: string, fn: (...args: any[]) => unknown): void {
 async function work<T>(fn: () => Promise<T>): Promise<T> { busyCount++; changed(); try { return await fn() } finally { busyCount--; changed() } }
 function handlers(): void {
   register('studio',(command,value)=>{
+    if(command==='repairLibrary')return work(async()=>{
+      const missing=library.missing()
+      if(!missing.length)throw Error('未发现可清理的记录，请检查下载盘是否已连接')
+      if(await confirmStudio('移除 '+missing.length+' 条失效记录？','仅移除文件已不存在的本地库记录。不会删除任何文件。若只是暂时断开磁盘，请取消。')){
+        await library.remove(missing.map(f=>f.id),'missing')
+        changed()
+      }
+      return state()
+    })
     if(command==='pros')return work(()=>searchPros(source,query(value)))
     if(command==='playerHistory')return work(async()=>{const rows=await playerHistory(source,integer(value));return rows.map(m=>store.saveMatch(m))})
+    if(command==='storage')return studio.call(command,value).finally(changed)
     return studio.call(command,value)
   })
   register('state', () => state())
@@ -134,6 +144,10 @@ function handlers(): void {
   register('task', async (id, action) => {
     if (typeof id !== 'string' || !['pause', 'resume', 'cancel', 'retry', 'delete'].includes(action)) throw new Error('无效的下载操作')
     if (action === 'delete') { const t = store.get<DownloadTask>('task', id); if (!t) throw new Error('任务不存在'); if(t.files.some(f=>studio.protected(f.path)))throw Error('录像正在被工坊引用或分析'); const r = await dialog.showMessageBox(window!, { type: 'warning', title: '删除 Demo', message: `删除 ${t.matchLabel} 的下载文件与记录？`, detail: '此操作只删除该任务管理的文件，无法撤销。', buttons: ['保留', '删除'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return state() }
+    if(action==='delete'){
+      const t=store.get<DownloadTask>('task',id)
+      if(t?.state==='completed'&&t.files.length){await library.remove(t.files.map(f=>f.id));changed();return state()}
+    }
     await downloads.action(id, action); return state()
   })
   register('chooseDirectory', async () => { await chooseDirectory(); return state() })
@@ -152,7 +166,7 @@ function handlers(): void {
   register('downloadUpdate', () => updates.download())
   register('openReleases', () => shell.openExternal('https://github.com/huof2034/cs-demo-hub/releases/latest'))
   register('installUpdate', async () => {
-    if(studio.busy)throw Error('请等待录制完成')
+    if(studio.busy||studio.maintaining||studio.importing)throw Error('请等待录制完成')
     updates.assertReady()
     if (downloads.working) {
       const r = await dialog.showMessageBox(window!, { type: 'question', title: '重启并安装更新', message: '安装更新需要退出软件', detail: '下载将暂停，解压会在完成后退出。更新后可以继续下载，已保存的 Demo 和设置会保留。', buttons: ['稍后安装', '暂停并安装'], defaultId: 0, cancelId: 0 })
@@ -165,6 +179,7 @@ async function chooseDirectory(): Promise<void> { const r = await dialog.showOpe
 async function cleanupLibrary(): Promise<void> {
   if (!store || closing) return
   const result = await library.cleanup(store.settings.retentionDays ?? DEFAULT_RETENTION_DAYS)
+  if(result.tasks || result.records)changed()
   if (result.files) { note(`自动清理：删除 ${result.files} 个超过保留期的 Demo，共 ${(result.bytes / 1024 ** 2).toFixed(1)} MB`); changed() }
 }
 async function shutdown(installUpdate = false): Promise<void> {
@@ -179,7 +194,7 @@ async function boot(): Promise<void> {
   store.settings = { ...await detectGame(store.settings), browserPath: /[\\/]chrome\.exe$/i.test(store.settings.browserPath) ? store.settings.browserPath : detectBrowser() }
   if (store.settings.retentionDays === undefined) store.settings = { ...store.settings, retentionDays: DEFAULT_RETENTION_DAYS }
   source = new BrowserSource(join(app.getPath('userData'), 'hltv-browser'), () => store.settings.browserPath, (text, v) => { activity = text; verification = v; changed() })
-  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed); studio=new Studio(store,confirmStudio,log); library = new Library(store,path=>studio.protected(path))
+  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed); studio=new Studio(store,confirmStudio,log); library = new Library(store,path=>studio.protected(path),id=>studio.storage.keep&&studio.inProject(id))
   updates = new Updates(electronUpdater.autoUpdater, app.isPackaged && !app.getVersion().includes('beta') && process.platform === 'win32' && !process.env.CS_DEMO_NO_AUTO_UPDATE, changed, log)
   handlers()
   app.setAppUserModelId('top.huof2034.csdemo')
@@ -192,7 +207,7 @@ async function boot(): Promise<void> {
     e.preventDefault()
     void (async () => {
       if (closing) return
-      if (studio.busy || studio.importing || studio.installing || studio.ai) { await dialog.showMessageBox(window!,{message:'工坊任务进行中，请先等待完成或取消任务'});return }
+      if (studio.maintaining || studio.busy || studio.importing || studio.installing || studio.ai) { await dialog.showMessageBox(window!,{message:'工坊任务进行中，请先等待完成或取消任务'});return }
       if (downloads.working) { const r = await dialog.showMessageBox(window!, { type: 'question', title: '暂停下载并退出？', message: '还有下载或解压任务正在进行', detail: '退出会暂停下载，解压会在安全完成后退出；下次打开可继续。', buttons: ['返回继续', '暂停并退出'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return }
       await shutdown()
     })().catch(log)

@@ -579,3 +579,16 @@
 .hs .exportSet:disabled {
   opacity: 0.55;
 }
+
+.hs .storageDesk { position:relative; }
+.hs .storageDesk section { position:fixed; right:34px; top:158px; width:min(540px,52vw); max-height:calc(100vh - 210px); overflow:auto; padding:18px 22px; background:#181c21fa; border:1px solid #42494f; box-shadow:0 16px 54px #0009; border-radius:14px; z-index:12; font-variant-numeric:tabular-nums }
+.storageDesk fieldset { margin:0; padding:0; border:0; min-width:0; display:grid; gap:12px }
+.storageDesk .storageLine { display:grid; align-items:center; gap:10px; grid-template-columns:85px minmax(0,1fr) auto auto; }
+.storageDesk .storageLine span { overflow-wrap:anywhere; display:block }
+.storageDesk details { border-block:1px solid #ffffff14; padding:12px 0; }
+.storageDesk summary{cursor:pointer;color:#ecc09d}
+.storageDesk details .hsrow {padding:4px 0}
+.storageDesk input[type=number]{width:85px}
+.storageDesk .storageMeter { background:#78a3ac; border-radius:4px; height:6px; overflow:hidden; margin:4px 0 20px }
+.storageDesk .storageMeter i {display:block; height:100%; background:#e8a46a}
+.hs .storageDesk strong{color:#e7e9ec}

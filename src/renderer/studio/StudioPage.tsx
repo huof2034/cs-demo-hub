@@ -1,9 +1,10 @@
+import { Storage } from './Storage'
+import { directions, styled, type Style, estimate } from '../../shared/production'
 import { useState, useEffect, useRef } from 'react'
 import {
   angles,
   angleLabel,
   candidates,
-  assemble,
   demoTime,
   mappedSeconds,
   makeClip,
@@ -56,6 +57,8 @@ export function StudioPage({
     [index, focus] = useState(0),
     [title, name] = useState(''),
     [panel, show] = useState('属性'),
+    [style, setStyle] = useState<Style>('赛事精选'),
+    [styleName, setStyleName] = useState(''),
     [prompt, ask] = useState(''),
     [service, choose] = useState('codex'),
     [reviewer, setReviewer] = useState('codex'),
@@ -148,7 +151,34 @@ export function StudioPage({
     keys[i] = k
     patch({ keys })
   }
-  const suggested = tab === 1 ? assemble(pool, s.assets, p.target, p.audio, e.offset) : []
+  const suggested = tab === 1 ? styled(style, pool, s.assets, p) : []
+  const plan = tab === 4 && e.clips.length ? estimate(p, s.assets, preset, 'film', false) : null
+  const styles = (
+    <select aria-label="剪辑风格" value={style} onChange={(ev) => setStyle(ev.target.value as Style)}>
+      {Object.keys(directions).map((k) => (
+        <option key={k}>{k}</option>
+      ))}
+    </select>
+  )
+  const saved = !!s.styles?.length && (
+    <select
+      aria-label="载入个人预设"
+      value=""
+      onChange={(ev) => {
+        const item = s.styles?.find((x) => x.name === ev.target.value)
+        if (!item) return
+        setStyle(item.style)
+        setStyleName(item.name)
+        ask(item.prompt)
+        void change({ game: item.game, music: item.music, grade: item.grade })
+      }}
+    >
+      <option value="">个人预设</option>
+      {s.styles.map((x) => (
+        <option key={x.name}>{x.name}</option>
+      ))}
+    </select>
+  )
   async function applySuggested(film: boolean) {
     const data = await change({ clips: suggested })
     if (!data) return
@@ -278,6 +308,7 @@ export function StudioPage({
               {assets.length} 张地图　{e.clips.length} 段　{clock(total)}
             </small>
             <span className="spacer" />
+            <Storage act={act} status={s.status} />
             <small className="hsstatus" title={s.status}>
               {s.status}
             </small>
@@ -356,7 +387,7 @@ export function StudioPage({
                       {onlySelected ? '显示全部' : '只看已选'}
                     </button>
                     <button onClick={() => navigate('library')}>从本地库选择</button>
-                    <button onClick={() => void act('legacy')}>导入 1.5.0 本地库</button>
+                    <button onClick={() => void act('legacy')}>导入本地库</button>
                     <span className="spacer" />
                     <button onClick={() => navigate('players')}>按选手 ID 找比赛</button>{' '}
                   </div>
@@ -488,6 +519,8 @@ export function StudioPage({
                   </span>
                 </div>
                 <div className="spacer" />
+                {styles}
+                {saved}
                 <button onClick={() => void act('music')}>
                   {p.audio ? p.audio.bpm + ' BPM · 换音乐' : '导入配乐'}
                 </button>
@@ -625,7 +658,9 @@ export function StudioPage({
                       </>
                     )}
                     <span className="spacer" />
-                    <button onClick={() => void act('assemble')}>重新编排</button>
+                    <button onClick={() => void change({ clips: styled(style, pool, s.assets, p) })}>
+                      重新编排
+                    </button>
                     {latest && (
                       <button disabled={!clip} onClick={() => void create('preview')}>
                         更新样片
@@ -688,11 +723,38 @@ export function StudioPage({
                           </select>
                         </label>
                       )}
+                      <div className="hsrow">
+                        {styles}
+                        {saved}
+                      </div>
+                      <small>{directions[style]}</small>
                       <textarea
                         value={prompt}
                         onChange={(ev) => ask(ev.target.value)}
                         placeholder="保留残局博弈，把连续三杀放到最后…"
                       />
+                      <div className="hsrow">
+                        <input
+                          aria-label="预设名称"
+                          style={{ minWidth: 0, width: 110 }}
+                          maxLength={32}
+                          placeholder="预设名称"
+                          value={styleName}
+                          onChange={(ev) => setStyleName(ev.target.value)}
+                        />
+                        <button
+                          disabled={!styleName.trim()}
+                          title="保存当前风格、导演指令、音量和调色。同名覆盖。"
+                          onClick={() => void act('saveStyle', { name: styleName, style, prompt })}
+                        >
+                          保存预设
+                        </button>
+                        {s.styles?.some((x) => x.name === styleName) && (
+                          <button aria-label="删除预设" onClick={() => void act('deleteStyle', styleName)}>
+                            <Trash2 />
+                          </button>
+                        )}
+                      </div>
                       <label>
                         审片模型
                         <select value={reviewer} onChange={(ev) => setReviewer(ev.target.value)}>
@@ -726,7 +788,7 @@ export function StudioPage({
                                 setWorking(true)
                                 await act('direct', {
                                   id: i ? reviewer : service,
-                                  request: prompt,
+                                  request: directions[style] + ' 本次要求优先：' + prompt,
                                   range:
                                     localOnly && clip
                                       ? [selected, Math.min(e.clips.length - 1, Math.max(selected, rangeEnd))]
@@ -747,7 +809,7 @@ export function StudioPage({
                           setWorking(true)
                           await act('reviewLoop', {
                             id: reviewer,
-                            request: prompt,
+                            request: directions[style] + ' 本次要求优先：' + prompt,
                             range:
                               localOnly && clip
                                 ? [selected, Math.min(e.clips.length - 1, Math.max(selected, rangeEnd))]
@@ -1107,6 +1169,12 @@ export function StudioPage({
                 {s.output}
                 <button onClick={() => void act('output')}>修改</button>
               </div>
+              {plan && (
+                <p>
+                  成片预估 · 缓存峰值 {(plan.cache / 1024 ** 3).toFixed(2)} GiB　输出{' '}
+                  {(plan.output / 1024 ** 3).toFixed(2)} GiB　复用已有镜头可降低占用
+                </p>
+              )}
               <p>仅用于离线 Demo。录制期间请保持游戏窗口可用，不要加入比赛。队列支持重试与取消。</p>
               {s.jobs.map((j) => (
                 <div className="hsline" key={j.id}>

@@ -18,7 +18,7 @@ function sample(path: number[][], t: number, rate: number) {
   const u = (t - a[0]) / (b[0] - a[0])
   return b.map((x, i) => (i === 4 ? a[i] + shortest(x - a[i]) * u : i <= 5 ? a[i] + (x - a[i]) * u : x))
 }
-export function planCamera(a: Analysis, h: Highlight, c: TimelineClip) {
+export function planCamera(a: Analysis, h: Highlight, c: TimelineClip, mirror = false) {
   if (a.pov) throw Error('个人录像暂不支持自动切换选手')
   const actor = c.angle === 'opponent' ? h.opponent : h.player
   const pl = a.players[actor]
@@ -38,6 +38,7 @@ export function planCamera(a: Analysis, h: Highlight, c: TimelineClip) {
     const u = i / count,
       ease = u * u * (3 - 2 * u)
     const tick = Math.round(start + u * (end - start))
+    if (shot.keys.at(-1)?.tick === tick) continue
     const subject = at(tick)
     if (!subject) return { ...shot, keys: [], fallback: true }
     const window = [-2, -1, 0, 1, 2].map(
@@ -45,7 +46,16 @@ export function planCamera(a: Analysis, h: Highlight, c: TimelineClip) {
     )
     const smooth = (k: number) => window.reduce((n, s, j) => n + s[k] * [1, 2, 4, 2, 1][j], 0) / 10
     const yaw =
-      ((anchor + (c.angle === 'orbit' ? -46 + 92 * ease : c.angle === 'side' ? 82 : 0)) * Math.PI) / 180
+      ((anchor +
+        (c.angle === 'orbit'
+          ? (-46 + 92 * ease) * (mirror ? -1 : 1)
+          : c.angle === 'side'
+            ? mirror
+              ? -82
+              : 82
+            : 0)) *
+        Math.PI) /
+      180
     const d =
       c.angle === 'pull'
         ? 52 + 56 * ease
@@ -70,7 +80,9 @@ export function planCamera(a: Analysis, h: Highlight, c: TimelineClip) {
       y,
       z,
       rX: (Math.atan2(dz, Math.hypot(dx, dy)) * 180) / Math.PI,
-      rY: (Math.atan2(dy, dx) * 180) / Math.PI,
+      rY: prev
+        ? prev.rY + shortest((Math.atan2(dy, dx) * 180) / Math.PI - prev.rY)
+        : (Math.atan2(dy, dx) * 180) / Math.PI,
       rZ: 0,
       fov: c.angle === 'push' ? 78 - 9 * ease : c.angle === 'pull' ? 69 + 9 * ease : 74,
     })

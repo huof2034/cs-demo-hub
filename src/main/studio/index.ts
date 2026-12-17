@@ -1,7 +1,8 @@
 import { hudLabel } from '../../shared/hud'
 import { personalProject, steamID } from '../../shared/players'
 import { app, dialog, safeStorage, shell, net, protocol } from 'electron'
-import { DatabaseSync } from 'node:sqlite'
+import { config, inventory, migrate, prune, sizeLabel, space, GiB, type StorageConfig } from './storage'
+import { estimate, diagnose, directions } from '../../shared/production'
 import { randomUUID } from 'node:crypto'
 import { join, resolve, parse, extname } from 'node:path'
 import { stat, readFile, writeFile } from 'node:fs/promises'
@@ -9,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { Store } from '../db'
 import { ingest, sources } from './import'
+import { isWithin } from '../archive'
 import { installed, componentVersion, provision } from './components'
 import { render, type Asset } from './jobs'
 import { music, storyboard, inspectExport } from './media'
@@ -56,11 +58,23 @@ const pick = async (kind: string, extensions: string[] = []) =>
   ).filePaths
 export class Studio {
   tools = join(process.env.LOCALAPPDATA || app.getPath('userData'), 'CSDH-Studio', componentVersion)
-  root = join(
+  defaultRoot = join(
     process.env.CS_DEMO_TEST_DATA || process.env.LOCALAPPDATA || app.getPath('userData'),
     'CSDH-Studio',
   )
   scripts = app.isPackaged ? join(process.resourcesPath, 'studio') : resolve('resources/studio')
+  storage: StorageConfig
+  maintaining = false
+  get root() {
+    return this.storage.takes
+  }
+  get sharedCache() {
+    return (
+      this.root.toLowerCase() === this.defaultRoot.toLowerCase() &&
+      !process.env.CS_DEMO_TEST_DATA &&
+      existsSync(join(app.getPath('appData'), 'CS Demo Hub Beta', 'hub.sqlite'))
+    )
+  }
   data: StudioState
   assets: Asset[]
   importing = false
@@ -78,6 +92,7 @@ export class Studio {
     private confirm: (message: string, detail: string) => Promise<boolean>,
     private log: (e: unknown) => void,
   ) {
+    this.storage = config(db, this.defaultRoot)
     const p = initial()
     this.data = db.get<StudioState>('studio', 'state') ?? {
       projects: [p],
@@ -162,8 +177,17 @@ export class Studio {
     this.abort?.abort()
     this.ai?.abort()
   }
+  inProject(matchId: number) {
+    return this.assets.some(
+      (a) => a.matchId === matchId && this.data.projects.some((p) => p.assets.includes(a.id)),
+    )
+  }
   protected(path: string) {
-    return this.importing || this.assets.some((a) => resolve(a.source) === resolve(path))
+    return (
+      this.importing ||
+      this.maintaining ||
+      this.assets.some((a) => resolve(a.source).toLowerCase() === resolve(path).toLowerCase())
+    )
   }
   commit(edit: Edit, title: string, p = this.project) {
     const next = validate(
@@ -177,7 +201,12 @@ export class Studio {
     this.save(title)
   }
   async rescan() {
-    if (this.importing || (!this.data.watch.length && !this.data.pendingMatches?.length) || this.disposed)
+    if (
+      this.maintaining ||
+      this.importing ||
+      (!this.data.watch.length && !this.data.pendingMatches?.length) ||
+      this.disposed
+    )
       return
     this.importing = true
     try {
@@ -199,6 +228,11 @@ export class Studio {
       for (const folder of this.data.watch) {
         try {
           for await (const file of sources(folder)) {
+            if (
+              isWithin(join(this.storage.assets, 'assets'), file) ||
+              isWithin(join(this.root, 'takes'), file)
+            )
+              continue
             if (this.disposed) return
             const s = await stat(file),
               stamp = s.size + '-' + s.mtimeMs
@@ -224,7 +258,6 @@ export class Studio {
       this.importing = false
     }
   }
-  legacyDates = new Map<string, { id: number; date: number }>()
   async add(paths: string[], watch = false, protect = false) {
     const p = this.project,
       ids = new Set<string>(),
@@ -236,7 +269,7 @@ export class Studio {
         try {
           const found = await ingest(
             file,
-            this.root,
+            this.storage.assets,
             join(this.scripts, 'parser.exe'),
             protect || this.db.tasks.some((t) => t.files.some((f) => resolve(f.path) === resolve(file))),
             (id) => this.assets.find((a) => a.id === id),
@@ -246,7 +279,7 @@ export class Studio {
             },
           )
           const source = this.db.tasks.find((t) => t.files.some((f) => resolve(f.path) === resolve(file)))
-          const known = source ? this.db.match(source.matchId) : this.legacyDates.get(file)
+          const known = source ? this.db.match(source.matchId) : undefined
           for (const id of found) {
             ids.add(id)
             const a = this.assets.find((x) => x.id === id)
@@ -294,6 +327,10 @@ export class Studio {
       )
     )
       throw Error('对手视角必须从第一次击杀之前开始，请调整入点或切换选手视角')
+    const plan = estimate(p, this.assets, preset, kind, wav)
+    const [freeCache, freeOut] = await Promise.all([space(this.root), space(this.data.output)])
+    const common = parse(this.root).root.toLowerCase() === parse(this.data.output).root.toLowerCase()
+    const warn = freeCache < plan.cache + GiB + (common ? plan.output : 0) || freeOut < plan.output + GiB
     if (p.edit.clips.some((c) => c.angle === 'custom' && !c.keys.length)) throw Error('请设置自定义路径')
     if (
       !(await this.confirm(
@@ -310,6 +347,16 @@ export class Studio {
           preset +
           '\n' +
           hudLabel(p.edit) +
+          '\n预计缓存峰值 ' +
+          sizeLabel(plan.cache) +
+          '（可用 ' +
+          sizeLabel(freeCache) +
+          '） · 导出 ' +
+          sizeLabel(plan.output) +
+          '（可用 ' +
+          sizeLabel(freeOut) +
+          '）' +
+          (warn ? '\n空间可能不足，复用缓存后将再次检查。' : '') +
           '\n' +
           this.data.output +
           '\n优先复用已校验的片段。需要补录时才启动离线 CS2，期间请勿匹配。结束后自动退出本次回放。',
@@ -338,7 +385,7 @@ export class Studio {
     return job
   }
   async pump() {
-    if (this.busy || this.paused || this.disposed) return
+    if (this.maintaining || this.busy || this.paused || this.disposed) return
     const j = this.data.jobs
       .slice()
       .reverse()
@@ -373,8 +420,17 @@ export class Studio {
     } catch (e) {
       j.status = this.abort.signal.aborted ? '取消' : '失败'
       if (j.status === '失败') this.log(new Error('录制 ' + j.id + ' · ' + j.message + ' · ' + String(e)))
-      j.message = this.abort.signal.aborted ? '已取消，重试时保留通过校验的片段' : String(e).slice(-480)
+      j.message = this.abort.signal.aborted
+        ? '已取消，重试时保留通过校验的片段'
+        : j.message.slice(0, 110) + ' · ' + String(e).slice(-360) + ' · ' + diagnose(String(e))
     } finally {
+      if (this.storage.limit && !this.sharedCache && !this.data.jobs.some((x) => x.status === '等待')) {
+        try {
+          await prune(await inventory(this.db, this.storage, this.assets, false), this.storage.limit * GiB)
+        } catch (e) {
+          this.log(e)
+        }
+      }
       this.busy = false
       this.abort = undefined
       this.save(j.message)
@@ -484,7 +540,83 @@ export class Studio {
   async call(command: string, v: any = {}): Promise<any> {
     const s = this.data,
       p = this.project
+    if (this.maintaining && command !== 'state') throw Error('存储操作中，请稍候')
     switch (command) {
+      case 'saveStyle': {
+        const name = String(v.name || '')
+          .trim()
+          .slice(0, 32)
+        if (
+          !name ||
+          typeof v.style !== 'string' ||
+          !Object.hasOwn(directions, v.style) ||
+          typeof v.prompt !== 'string'
+        )
+          throw Error('请填写预设名并选择风格')
+        const { game, music, grade } = p.edit
+        s.styles = [
+          { name, style: v.style, prompt: v.prompt.slice(0, 1200), game, music, grade },
+          ...(s.styles || []).filter((x) => x.name !== name),
+        ].slice(0, 40)
+        break
+      }
+      case 'deleteStyle':
+        s.styles = s.styles?.filter((x) => x.name !== v)
+        break
+      case 'storage': {
+        if (
+          this.importing ||
+          this.busy ||
+          this.ai ||
+          this.installing ||
+          s.jobs.some((j) => j.status === '等待')
+        )
+          throw Error('请等待导入、模型及录制任务结束后再管理存储')
+        this.maintaining = true
+        try {
+          const inspect = () => inventory(this.db, this.storage, this.assets, this.sharedCache)
+          if (v.op === 'move') {
+            const [dir] = await pick('dir')
+            if (
+              dir &&
+              (await this.confirm(
+                '迁移工坊存储？',
+                dir + '\n仅迁移所选的托管素材或录制缓存。逐文件校验后切换，保留旧副本。外部原件和成片不变。',
+              ))
+            ) {
+              const result = await migrate(this.db, this.storage, this.assets, dir, v.part, (text) => {
+                s.status = text
+                s.revision++
+              })
+              this.assets = result.updated
+              this.storage = result.next
+              this.save('迁移完成，已校验 ' + result.verified.length + ' 个文件。')
+            }
+          } else if (v.op === 'clean') {
+            const report = await inspect()
+            if (
+              report.unused.length &&
+              (await this.confirm(
+                '清理未引用录制缓存？',
+                '预计释放 ' +
+                  sizeLabel(report.summary.unused) +
+                  '。保留项目、历史版本、队列引用、录像与成片。',
+              ))
+            ) {
+              this.save('已清理 ' + sizeLabel(await prune(report)))
+            }
+          } else if (v.op === 'set') {
+            if (!Number.isInteger(v.limit) || v.limit < 0 || v.limit > 10000)
+              throw Error('请填写 0 至 10000 的整数')
+            this.storage = { ...this.storage, limit: v.limit, keep: !!v.keep }
+            this.db.put('storage', 'main', this.storage)
+            this.save('存储策略已保存')
+          }
+          return (await inspect()).summary
+        } finally {
+          this.maintaining = false
+        }
+      }
       case 'state':
         return v === s.revision ? null : this.state()
       case 'watchMatch': {
@@ -523,35 +655,15 @@ export class Studio {
       }
       case 'legacy': {
         if (this.importing) throw Error('正在导入')
-        const path = join(app.getPath('appData'), 'CS Demo Hub', 'hub.sqlite')
-        if (!existsSync(path)) throw Error('找不到正式版数据库，可直接拖入录像')
-        const old = new DatabaseSync(path, { readOnly: true })
-        let paths: string[] = []
-        try {
-          const rows = old.prepare("SELECT value FROM documents WHERE kind='task'").all()
-          for (const row of rows) {
-            const t = JSON.parse(String(row.value))
-            const meta = old
-              .prepare("SELECT value FROM documents WHERE kind='match' AND id=?")
-              .get(String(t.matchId))
-            if (meta) {
-              const m = JSON.parse(String(meta.value))
-              if (m.date && m.id)
-                for (const f of t.files || []) this.legacyDates.set(f.path, { id: m.id, date: m.date })
-            }
-          }
-          paths = rows
-            .flatMap((r) => JSON.parse(String(r.value)).files || [])
-            .map((f) => f.path)
-            .filter((f) => typeof f === 'string' && /\.dem$/i.test(f) && existsSync(f))
-        } finally {
-          old.close()
-        }
-        if (!paths.length) throw Error('正式版没有可用录像')
+        const paths = this.db.tasks
+          .filter((t) => t.state === 'completed')
+          .flatMap((t) => t.files.map((f) => f.path))
+          .filter((file) => /\.dem$/i.test(file) && existsSync(file))
+        if (!paths.length) throw Error('本地库没有可用录像')
         if (
           !(await this.confirm(
             '将 ' + paths.length + (v.catalog ? ' 份录像导入选手素材库？' : ' 份录像导入当前项目？'),
-            '在素材库中建立独立副本，正式版原件保持不变。',
+            '在素材库中建立独立副本，本地库原件保持不变。',
           ))
         )
           return
@@ -956,6 +1068,7 @@ export class Studio {
     return this.state()
   }
   async tool(name: string, args: any) {
+    if (this.maintaining) throw Error('存储操作中')
     const p = this.project,
       list = candidates(p, this.assets),
       rev = p.revision

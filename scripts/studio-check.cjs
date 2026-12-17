@@ -33,6 +33,13 @@ const data = fs.mkdtempSync(path.resolve('.test-data/hs-check-'))
     const call = (c, v) => page.evaluate(([c, v]) => window.hub.studio(c, v), [c, v])
     await page.locator('.sidebar nav button').filter({ hasText: '高光工坊' }).click()
     await page.waitForSelector('.hsdrop')
+    const storage = page.getByRole('button',{name:'存储管理'})
+    await storage.click()
+    await page.getByText('托管文件合计').waitFor()
+    assert.equal((await call('storage',{op:'set',keep:true,limit:16})).limit,16)
+    await page.getByRole('button',{name:'收起', exact:true}).click()
+    assert.equal((await call('saveStyle',{name:'本地测试',style:'电影回放',prompt:'保留首视角'})).styles[0].style,'电影回放')
+    assert.equal((await call('deleteStyle','本地测试')).styles.length,0)
     await client.connect(
       new StdioClientTransport({ env, command: process.execPath, args: [path.resolve('out/main/mcp.js')] }),
     )

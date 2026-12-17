@@ -7,5 +7,5 @@ export function BrandMark({ size = 32 }: { size?: number }) {
 }
 
 export function TitleBar() {
-  return <div className="window-titlebar"><div className="window-titlebar-content"><BrandMark size={21} /><span>CS Demo Hub</span><span className="window-titlebar-caption">2.0　/　高光工坊</span></div></div>
+  return <div className="window-titlebar"><div className="window-titlebar-content"><BrandMark size={21} /><span>CS Demo Hub</span><span className="window-titlebar-caption">2.1　/　高光工坊</span></div></div>
 }

@@ -1,11 +1,12 @@
 import { resolveHud } from '../../shared/hud'
 import type { Settings } from '../../shared/types'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { mkdir, copyFile, readFile, writeFile, rm, mkdtemp } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
+import { takeKeys } from './cache'
 import { existsSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ensureSteam, gameRunning } from '../game'
+import { estimate } from '../../shared/production'
 import { freeBytes } from '../archive'
 import { capture } from './record'
 import { nvenc, verify, verifyTake, compose, review, hash } from './media'
@@ -47,27 +48,7 @@ export async function render(
     const speed = separate ? 1 : clip.speed
     const rate = speed < 1 ? Math.max(fps, 120) : fps
     const ref = raw ? { ...clip, angle: 'pov' as const, keys: [] } : clip
-    const digest = (identity: unknown) =>
-      createHash('sha256')
-        .update(
-          JSON.stringify([
-            !job.created || ['pov', 'opponent'].includes(ref.angle) ? 'hud-v3' : 'camera-v4',
-            identity,
-            raw,
-            width,
-            height,
-            rate,
-            p.edit.hud ?? 'auto',
-            p.edit.crosshair ?? 'player',
-            asset.players[ref.angle === 'opponent' ? h.opponent : h.player]?.hasCrosshair,
-          ]),
-        )
-        .digest('hex')
-    // Encoding speed is applied during composition. Only the requested capture rate
-    // and camera inputs affect the recording. Also read both legacy key orders.
-    const base = { hud: ref.hud, ref: ref.ref, start: ref.start, end: ref.end }
-    const normal = { ...base, speed: 1, angle: ref.angle, keys: ref.keys }
-    const keys = [normal, ref, { ...base, angle: ref.angle, speed: ref.speed, keys: ref.keys }].map(digest)
+    const keys = takeKeys(job, p, asset, h, ref, rate)
     const folder = join(cache, keys.find((x) => existsSync(join(cache, x, 'done'))) || keys[0])
     return {
       asset,
@@ -129,7 +110,19 @@ export async function render(
   const pending = items.filter((t) => !resume.has(t.i) && !ready.has(t.folder))
   const bytes = pending.reduce((acc, t) => acc + t.duration * 18000000, 0)
   const written = items.reduce((acc, t) => acc + (resume.has(t.i) ? 0 : (t.duration / t.speed) * 18000000), 0)
-  if ((await freeBytes(output)) < written + 1024 ** 3 || (await freeBytes(cache)) < bytes + 1024 ** 3)
+  const extra = estimate(
+    { ...p, edit: { ...p.edit, clips: pending.map((t) => t.clip) } },
+    assets,
+    job.preset,
+    job.kind,
+    job.wav,
+  )
+  const scratch = Math.max(bytes * 2, extra.cache)
+  const same = parse(output).root.toLowerCase() === parse(cache).root.toLowerCase()
+  if (
+    (await freeBytes(output)) < written + (same ? scratch : 0) + 1024 ** 3 ||
+    (await freeBytes(cache)) < scratch + 1024 ** 3
+  )
     throw Error('录制或输出磁盘空间不足')
   const gpu = await nvenc(ff, signal)
   let fallbacks = 0
@@ -162,6 +155,17 @@ export async function render(
         group.map((t) => t.clip),
         signal,
       )
+      const lateral = clips.flatMap((shot, i) =>
+        shot.fallback && ['side', 'orbit'].includes(group[i].clip.angle) ? [i] : [],
+      )
+      if (lateral.length) {
+        const inputs = lateral.map((i) => group[i].clip)
+        const mirrors = lateral.map((i) => planCamera(analysis, group[i].h, group[i].clip, true))
+        await checkAngles(join(scripts, 'MapCheck.exe'), settings.gamePath, analysis, mirrors, inputs, signal)
+        mirrors.forEach((shot, k) => {
+          if (!shot.fallback) clips[lateral[k]] = shot
+        })
+      }
       const blocked = clips.flatMap((shot, i) =>
         shot.fallback && !['pov', 'custom', 'opponent'].includes(group[i].clip.angle) ? [i] : [],
       )

@@ -16,7 +16,7 @@ export interface DownloadTask {
   segments?: DownloadSegment[];
   error?: string; createdAt: number; files: DemoFile[];
 }
-export interface DemoFile { id: string; taskId: string; matchId: number; name: string; path: string; map?: string; bytes: number; missing?: boolean; createdAt?: number; favorite?: boolean }
+export interface DemoFile { id: string; taskId: string; matchId: number; name: string; path: string; map?: string; bytes: number; missing?: boolean; inProject?: boolean; kept?: boolean; createdAt?: number; favorite?: boolean }
 export interface Settings { libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[]; retentionDays?: number }
 export interface RefreshInfo { at?: number; complete: boolean; error?: string; count?: number }
 export interface UpdateState {

@@ -10,6 +10,11 @@ export class Store {
     this.db = new DatabaseSync(file)
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS documents (kind TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind,id)); PRAGMA user_version=1;')
   }
+  transaction(fn: () => void) {
+    this.db.exec('BEGIN IMMEDIATE')
+    try { fn(); this.db.exec('COMMIT') }
+    catch (err) { this.db.exec('ROLLBACK'); throw err }
+  }
   get<T>(kind: string, id: string | number): T | undefined {
     const row = this.db.prepare('SELECT value FROM documents WHERE kind=? AND id=?').get(kind, String(id))
     return row ? JSON.parse(String(row.value)) as T : undefined

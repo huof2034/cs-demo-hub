@@ -189,6 +189,7 @@ export type RecordingJob = {
   wav: boolean
 }
 export type StudioState = {
+  styles?: import('./production').SavedStyle[]
   paused?: boolean
   profileLinks?: Record<string, import('./players').Pro>
   pendingMatches?: number[]

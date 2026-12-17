@@ -2,7 +2,7 @@ import { createServer, createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 const pipe =
-  '\\\\.\\pipe\\csdh-studio-' +
+  '\\\\.\\pipe\\csdh-stable-studio-' +
   createHash('sha256')
     .update(homedir() + (process.env.CS_DEMO_TEST_DATA || ''))
     .digest('hex')

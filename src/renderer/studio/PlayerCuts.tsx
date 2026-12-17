@@ -249,7 +249,7 @@ export function PlayerCuts({
               }
             }}
           >
-            导入 1.5 本地库
+            导入本地库
           </button>
           <button
             className="button"

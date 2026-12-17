@@ -13,7 +13,7 @@ export function StudioDialog() {
   const accept = (ok: boolean) => {
     if (prompt) window.hub.replyPrompt(prompt.id, ok)
   }
-  const offline = /录制|回放|摄影机|导出高光|生成低清/.test(prompt?.message || '')
+  const offline = !prompt?.message.startsWith('清理') && /录制|回放|摄影机|导出高光|生成低清/.test(prompt?.message || '')
   return (
     <dialog
       ref={dialog}
