@@ -29,7 +29,11 @@ export interface AppState {
 }
 export interface EventPage { events: EventInfo[]; hasMore: boolean }
 export interface EventMatches { event: EventInfo; matches: Match[]; refresh: RefreshInfo }
+export type StudioPrompt = { id:string; message:string; detail:string }
 export interface HubAPI {
+  onPrompt:(listener:(prompt:StudioPrompt|null)=>void)=>()=>void
+  replyPrompt:(id:string,ok:boolean)=>void
+  studio(command:string,value?:unknown):Promise<any>; dropped(files:File[]):Promise<any>;
   state(): Promise<AppState>; refresh(): Promise<AppState>;
   searchTeams(query: string): Promise<Team[]>; follow(team: Team, enabled: boolean): Promise<AppState>;
   events(kind: 'ongoing' | 'past', offset?: number, year?: number, month?: number): Promise<EventPage>;

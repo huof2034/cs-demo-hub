@@ -14,7 +14,7 @@ export function isOwnedTask(task: DownloadTask): boolean {
 }
 
 export class Library {
-  constructor(private db: Store) {}
+  constructor(private db: Store, private protectedFile:(path:string)=>boolean=()=>false) {}
   private save(task: DownloadTask): void { this.db.put('task', task.id, task); }
   locate(fileId: string): { task: DownloadTask; file: DemoFile } | undefined {
     for (const task of this.db.tasks) { const file = (task.files ?? []).find(f => f.id === fileId); if (file) return { task, file } }
@@ -32,7 +32,7 @@ export class Library {
     const result: RemovalResult = { files: 0, tasks: 0, bytes: 0 }
     const changed = new Map<string, DownloadTask>()
     for (const id of new Set(ids)) {
-      const found = this.locate(id); if (!found) continue
+      const found = this.locate(id); if (!found || this.protectedFile(found.file.path)) continue
       const task = found.task
       if (!isOwnedTask(task)) throw new Error('无法确认目录归属，未删除文件')
       if (!isWithin(task.directory, found.file.path)) throw new Error('文件不在任务目录内，未删除')

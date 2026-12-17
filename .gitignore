@@ -15,3 +15,9 @@ DeepSeek接手日志_2026-11-15.md
 下载提速评估.md
 
 local-backups/
+
+release-beta/
+resources/studio/parser.exe
+native/map-check/bin/
+native/map-check/obj/
+resources/studio/MapCheck*

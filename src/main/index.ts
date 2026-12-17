@@ -1,4 +1,7 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { randomUUID } from 'node:crypto'
+import {searchPros,playerHistory} from './players'
+import { Studio } from './studio'
+import { protocol, app, BrowserWindow, clipboard, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -14,6 +17,38 @@ import electronUpdater from 'electron-updater'
 import { Updates } from './updates'
 import type { AppState, DemoFile, DownloadTask, Match, Team } from '../shared/types'
 
+protocol.registerSchemesAsPrivileged([{scheme:'studio-media',privileges:{standard:true,secure:true,stream:true,supportFetchAPI:true}}])
+let studio:Studio
+let promptActive=false
+async function confirmStudio(message:string,detail:string):Promise<boolean>{
+  const host=window
+  if(!host||host.isDestroyed()||promptActive)return false
+  const wc=host.webContents
+  promptActive=true
+  const id=randomUUID()
+  return new Promise<boolean>(resolve=>{
+    const cancel=()=>finish(false)
+    const finish=(ok:boolean)=>{
+      clearTimeout(timer)
+      ipcMain.off('studio:answer',answer)
+      wc.off('destroyed',cancel)
+      wc.off('did-start-loading',cancel)
+      promptActive=false
+      if(!wc.isDestroyed())wc.send('studio:prompt',null)
+      resolve(ok)
+    }
+    const answer=(evt:Electron.IpcMainEvent,key:string,ok:boolean)=>{
+      if(evt.sender===wc&&evt.senderFrame===wc.mainFrame&&key===id)finish(ok===true)
+    }
+    const timer=setTimeout(cancel,300000)
+    ipcMain.on('studio:answer',answer)
+    wc.once('destroyed',cancel)
+    wc.once('did-start-loading',cancel)
+    if(host.isMinimized())host.restore()
+    host.show()
+    wc.send('studio:prompt',{id,message,detail})
+  })
+}
 app.setName('CS Demo Hub')
 app.setPath('userData', join(app.getPath('appData'), 'CS Demo Hub'))
 if (process.env.CS_DEMO_TEST_DATA) app.setPath('userData', resolve(process.env.CS_DEMO_TEST_DATA))
@@ -38,6 +73,11 @@ function register(name: string, fn: (...args: any[]) => unknown): void {
 }
 async function work<T>(fn: () => Promise<T>): Promise<T> { busyCount++; changed(); try { return await fn() } finally { busyCount--; changed() } }
 function handlers(): void {
+  register('studio',(command,value)=>{
+    if(command==='pros')return work(()=>searchPros(source,query(value)))
+    if(command==='playerHistory')return work(async()=>{const rows=await playerHistory(source,integer(value));return rows.map(m=>store.saveMatch(m))})
+    return studio.call(command,value)
+  })
   register('state', () => state())
   register('refresh', () => work(async () => { await hltv.refreshRecent(); return state() }))
   register('searchTeams', q => work(() => hltv.searchTeams(query(q))))
@@ -93,7 +133,7 @@ function handlers(): void {
   }))
   register('task', async (id, action) => {
     if (typeof id !== 'string' || !['pause', 'resume', 'cancel', 'retry', 'delete'].includes(action)) throw new Error('无效的下载操作')
-    if (action === 'delete') { const t = store.get<DownloadTask>('task', id); if (!t) throw new Error('任务不存在'); const r = await dialog.showMessageBox(window!, { type: 'warning', title: '删除 Demo', message: `删除 ${t.matchLabel} 的下载文件与记录？`, detail: '此操作只删除该任务管理的文件，无法撤销。', buttons: ['保留', '删除'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return state() }
+    if (action === 'delete') { const t = store.get<DownloadTask>('task', id); if (!t) throw new Error('任务不存在'); if(t.files.some(f=>studio.protected(f.path)))throw Error('录像正在被工坊引用或分析'); const r = await dialog.showMessageBox(window!, { type: 'warning', title: '删除 Demo', message: `删除 ${t.matchLabel} 的下载文件与记录？`, detail: '此操作只删除该任务管理的文件，无法撤销。', buttons: ['保留', '删除'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return state() }
     await downloads.action(id, action); return state()
   })
   register('chooseDirectory', async () => { await chooseDirectory(); return state() })
@@ -112,6 +152,7 @@ function handlers(): void {
   register('downloadUpdate', () => updates.download())
   register('openReleases', () => shell.openExternal('https://github.com/huof2034/cs-demo-hub/releases/latest'))
   register('installUpdate', async () => {
+    if(studio.busy)throw Error('请等待录制完成')
     updates.assertReady()
     if (downloads.working) {
       const r = await dialog.showMessageBox(window!, { type: 'question', title: '重启并安装更新', message: '安装更新需要退出软件', detail: '下载将暂停，解压会在完成后退出。更新后可以继续下载，已保存的 Demo 和设置会保留。', buttons: ['稍后安装', '暂停并安装'], defaultId: 0, cancelId: 0 })
@@ -129,7 +170,7 @@ async function cleanupLibrary(): Promise<void> {
 async function shutdown(installUpdate = false): Promise<void> {
   if (closing) return
   closing = true; timers.forEach(clearInterval)
-  await source.close(); await downloads.close(); await cleanStaging(store.settings.gamePath).catch(log); store.close(); quitting = true
+  studio.close(); await source.close(); await downloads.close(); await cleanStaging(store.settings.gamePath).catch(log); store.close(); quitting = true
   if (installUpdate) updates.install()
   else app.quit()
 }
@@ -138,12 +179,12 @@ async function boot(): Promise<void> {
   store.settings = { ...await detectGame(store.settings), browserPath: /[\\/]chrome\.exe$/i.test(store.settings.browserPath) ? store.settings.browserPath : detectBrowser() }
   if (store.settings.retentionDays === undefined) store.settings = { ...store.settings, retentionDays: DEFAULT_RETENTION_DAYS }
   source = new BrowserSource(join(app.getPath('userData'), 'hltv-browser'), () => store.settings.browserPath, (text, v) => { activity = text; verification = v; changed() })
-  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed); library = new Library(store)
-  updates = new Updates(electronUpdater.autoUpdater, app.isPackaged && process.platform === 'win32' && !process.env.CS_DEMO_NO_AUTO_UPDATE, changed, log)
+  hltv = new HLTV(store, source, changed); downloads = new Downloads(store, source, changed); studio=new Studio(store,confirmStudio,log); library = new Library(store,path=>studio.protected(path))
+  updates = new Updates(electronUpdater.autoUpdater, app.isPackaged && !app.getVersion().includes('beta') && process.platform === 'win32' && !process.env.CS_DEMO_NO_AUTO_UPDATE, changed, log)
   handlers()
   app.setAppUserModelId('top.huof2034.csdemo')
   nativeTheme.themeSource = 'dark'
-  window = new BrowserWindow({ width: 1440, height: 950, minWidth: 1080, minHeight: 720, backgroundColor: '#17191c', title: 'CS Demo Hub', titleBarStyle: 'hidden', titleBarOverlay: { color: '#141619', symbolColor: '#bac0c8', height: 39 }, icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'), autoHideMenuBar: true, webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } })
+  window = new BrowserWindow({ width: 1440, height: 950, minWidth: 1080, minHeight: 720, backgroundColor: '#121518', title: 'CS Demo Hub', titleBarStyle: 'hidden', titleBarOverlay: { color: '#14181d', symbolColor: '#d6dce3', height: 39 }, icon: app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(__dirname, '../../resources/icon.png'), autoHideMenuBar: true, webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', e => e.preventDefault())
   window.on('close', e => {
@@ -151,6 +192,7 @@ async function boot(): Promise<void> {
     e.preventDefault()
     void (async () => {
       if (closing) return
+      if (studio.busy || studio.importing || studio.installing || studio.ai) { await dialog.showMessageBox(window!,{message:'工坊任务进行中，请先等待完成或取消任务'});return }
       if (downloads.working) { const r = await dialog.showMessageBox(window!, { type: 'question', title: '暂停下载并退出？', message: '还有下载或解压任务正在进行', detail: '退出会暂停下载，解压会在安全完成后退出；下次打开可继续。', buttons: ['返回继续', '暂停并退出'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return }
       await shutdown()
     })().catch(log)
