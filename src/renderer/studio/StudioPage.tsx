@@ -40,6 +40,7 @@ import { Services } from './Services'
 import './studio.css'
 const tabs = ['录像与选手', '挑选高光', '预览与精剪', '导出与队列']
 const clock = (n: number) => Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0')
+const jobLabels = { preview: '样片', film: '成片', raw: '独立素材', angles: '运镜素材' } as const
 export function StudioPage({
   editing,
   providers,
@@ -71,7 +72,12 @@ export function StudioPage({
     [localOnly, setLocalOnly] = useState(false),
     [rangeEnd, endAt] = useState(-1),
     [drag, setDrag] = useState(-1),
-    [working, setWorking] = useState(false)
+    [working, setWorking] = useState(false),
+    [editorTarget, setEditorTarget] = useState<'jianying' | 'resolve'>('jianying'),
+    [editorSource, setEditorSource] = useState(''),
+    [editorName, setEditorName] = useState(''),
+    [editorDesign, setEditorDesign] = useState<'codex' | 'preserve'>('codex'),
+    [editorRequest, setEditorRequest] = useState('')
   const monitor = useRef<HTMLVideoElement>(null)
   const rev = useRef(-1)
   function update(data: any) {
@@ -242,6 +248,32 @@ export function StudioPage({
       </button>
     </fieldset>
   )
+  const editorJobs = s.jobs.filter(
+    (job) => job.status === '完成' && job.files.some((file) => /\.mp4$/i.test(file)),
+  )
+  const preferredSource = editorJobs.find((job) => job.project === p.id)?.id || editorJobs[0]?.id || 'local'
+  const editorSourceValue =
+    editorSource === 'local' || editorJobs.some((job) => job.id === editorSource)
+      ? editorSource
+      : preferredSource
+  const editorJob = editorJobs.find((job) => job.id === editorSourceValue)
+  const editorProjectName = editorJob
+    ? s.projects.find((item) => item.id === editorJob.project)?.name || p.name
+    : p.name
+  const editorPlaceholder = (editorProjectName + (editorTarget === 'jianying' ? ' · 剪映' : ' · 达芬奇')).slice(0, 80)
+  async function writeEditor() {
+    const data = await act('editor', {
+      target: editorTarget,
+      job: editorSourceValue === 'local' ? undefined : editorSourceValue,
+      name: editorName,
+      design: editorDesign === 'codex',
+      request: editorRequest,
+    })
+    if (data) {
+      setEditorName('')
+      if (data.status) notify(data.status)
+    }
+  }
   return (
     <section
       className="hs"
@@ -1143,6 +1175,89 @@ export function StudioPage({
                   </label>
                 </div>
                 {exporters}
+              </div>
+              <div className="hsrow">
+                <h2>交给剪辑软件</h2>
+                <small>写入可继续编辑的工程，不代替最终导出</small>
+              </div>
+              <div className="proposal editorBox">
+                <div className="hsrow">
+                  <label>
+                    剪辑软件
+                    <select
+                      aria-label="剪辑软件"
+                      value={editorTarget}
+                      onChange={(event) => setEditorTarget(event.target.value as 'jianying' | 'resolve')}
+                    >
+                      <option value="jianying">剪映 · AI 剪辑</option>
+                      <option value="resolve">达芬奇 · AI 剪辑</option>
+                    </select>
+                  </label>
+                  <label>
+                    剪辑来源
+                    <select
+                      aria-label="剪辑来源"
+                      value={editorSourceValue}
+                      onChange={(event) => setEditorSource(event.target.value)}
+                    >
+                      {editorJobs.map((job) => (
+                        <option key={job.id} value={job.id}>
+                          {s.projects.find((item) => item.id === job.project)?.name || '其他项目'} ·{' '}
+                          {jobLabels[job.kind]} · {job.preset}
+                          {job.created ? ' · ' + new Date(job.created).toLocaleString() : ''}
+                        </option>
+                      ))}
+                      <option value="local">本地 MP4…</option>
+                    </select>
+                  </label>
+                  <label>
+                    剪辑方案
+                    <select
+                      aria-label="剪辑方案"
+                      value={editorDesign}
+                      onChange={(event) => setEditorDesign(event.target.value as 'codex' | 'preserve')}
+                    >
+                      <option value="codex">Codex 设计剪辑</option>
+                      <option value="preserve">保留现有顺序</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="hsrow">
+                  <label>
+                    工程名称
+                    <input
+                      aria-label="剪辑工程名称"
+                      value={editorName}
+                      maxLength={80}
+                      placeholder={editorPlaceholder}
+                      onChange={(event) => setEditorName(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    补充要求
+                    <input
+                      aria-label="剪辑补充要求"
+                      value={editorRequest}
+                      maxLength={300}
+                      disabled={editorDesign === 'preserve'}
+                      placeholder={editorDesign === 'preserve' ? '仅 Codex 设计时使用' : '可选：保留残局、节奏更快…'}
+                      onChange={(event) => setEditorRequest(event.target.value)}
+                    />
+                  </label>
+                  <span className="spacer" />
+                  <button className="primary" disabled={s.editing} onClick={() => void writeEditor()}>
+                    <Film />
+                    {s.editing ? '正在处理…' : '写入可编辑工程'}
+                  </button>
+                </div>
+                <p>
+                  {editorTarget === 'jianying'
+                    ? '剪映：在默认本地草稿库新建独立草稿，素材副本保存在工坊 Editor 目录。'
+                    : '达芬奇：在当前打开的工程中新建时间线，请先在「工作区 → 脚本」运行 resolve_mcp_bridge。'}
+                  {editorDesign === 'codex'
+                    ? ' Codex 设计会消耗订阅额度；写入前会显示片段顺序、每段时长和总时长，由你确认。'
+                    : ' 保留现有顺序不会调用 Codex，写入前仍会显示片段顺序和时长供确认。'}
+                </p>
               </div>
               <div className="hsrow">
                 <h2>录制队列</h2>

@@ -166,7 +166,7 @@ function handlers(): void {
   register('downloadUpdate', () => updates.download())
   register('openReleases', () => shell.openExternal('https://github.com/huof2034/cs-demo-hub/releases/latest'))
   register('installUpdate', async () => {
-    if(studio.busy||studio.maintaining||studio.importing)throw Error('请等待录制完成')
+    if(studio.busy||studio.editorBusy||studio.maintaining||studio.importing)throw Error('请等待工坊任务完成')
     updates.assertReady()
     if (downloads.working) {
       const r = await dialog.showMessageBox(window!, { type: 'question', title: '重启并安装更新', message: '安装更新需要退出软件', detail: '下载将暂停，解压会在完成后退出。更新后可以继续下载，已保存的 Demo 和设置会保留。', buttons: ['稍后安装', '暂停并安装'], defaultId: 0, cancelId: 0 })
@@ -207,7 +207,7 @@ async function boot(): Promise<void> {
     e.preventDefault()
     void (async () => {
       if (closing) return
-      if (studio.maintaining || studio.busy || studio.importing || studio.installing || studio.ai) { await dialog.showMessageBox(window!,{message:'工坊任务进行中，请先等待完成或取消任务'});return }
+      if (studio.maintaining || studio.busy || studio.editorBusy || studio.importing || studio.installing || studio.ai) { await dialog.showMessageBox(window!,{message:'工坊任务进行中，请先等待完成或取消任务'});return }
       if (downloads.working) { const r = await dialog.showMessageBox(window!, { type: 'question', title: '暂停下载并退出？', message: '还有下载或解压任务正在进行', detail: '退出会暂停下载，解压会在安全完成后退出；下次打开可继续。', buttons: ['返回继续', '暂停并退出'], defaultId: 0, cancelId: 0 }); if (r.response !== 1) return }
       await shutdown()
     })().catch(log)

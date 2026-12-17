@@ -505,6 +505,27 @@
   gap: 10px;
   padding: 18px 20px;
 }
+.hs .editorBox {
+  display: grid;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.hs .editorBox .hsrow {
+  gap: 10px;
+}
+.hs .editorBox label {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.hs .editorBox input {
+  min-width: 180px;
+}
+.hs .editorBox p {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--muted);
+}
 .proposal h2 {
   margin: 5px 0;
 }

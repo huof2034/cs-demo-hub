@@ -3,7 +3,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
 import { request } from './bridge'
 import { angles } from '../../shared/studio'
-const server = new McpServer({ name: 'cs-demo-hub', version: '2.1.0' })
+const server = new McpServer({ name: 'cs-demo-hub', version: '2.2.0' })
 const tools: Record<string, [string, z.ZodRawShape]> = {
   list_demos: ['列出已分析的本地录像（不含路径）', {}],
   matches: ['最近比赛、赛事及队伍', {}],

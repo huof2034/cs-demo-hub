@@ -4,7 +4,7 @@ import { app, dialog, safeStorage, shell, net, protocol } from 'electron'
 import { config, inventory, migrate, prune, sizeLabel, space, GiB, type StorageConfig } from './storage'
 import { estimate, diagnose, directions } from '../../shared/production'
 import { randomUUID } from 'node:crypto'
-import { join, resolve, parse, extname } from 'node:path'
+import { join, resolve, parse, extname, basename } from 'node:path'
 import { stat, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -21,6 +21,8 @@ import {
   candidates,
   assemble,
   makeClip,
+  angles,
+  angleLabel,
   type Edit,
   type AIProfile,
   type StudioState,
@@ -31,6 +33,19 @@ import { capture } from './record'
 import { planCamera } from './camera'
 import { gameRunning, ensureSteam } from '../game'
 import { openBridge } from '../mcp/bridge'
+import {
+  checkJianyingTarget,
+  directCuts,
+  editorNameError,
+  installDraft,
+  installResolve,
+  jobVideos,
+  probeVideos,
+  resolveProjectInfo,
+  tryOpenDraft,
+  type EditorTarget,
+} from './editors'
+import { segments, type Cut, type EditorSource } from './editor-plan'
 const initial = (): EditProject => ({
   id: randomUUID(),
   name: '我的集锦',
@@ -80,6 +95,7 @@ export class Studio {
   importing = false
   busy = false
   installing = false
+  editorBusy = false
   paused = false
   disposed = false
   abort?: AbortController
@@ -166,6 +182,7 @@ export class Studio {
     return {
       ...this.data,
       paused: this.paused,
+      editing: this.editorBusy,
       assets,
       components: installed(this.tools) ? [componentVersion] : [],
     }
@@ -311,6 +328,7 @@ export class Studio {
     if (errors.length && !ids.size) throw Error(this.data.status)
   }
   async queue(kind: RecordingJob['kind'], preset: string, wav = false) {
+    if (this.editorBusy) throw Error('请等待剪辑软件工程写入完成')
     const p = structuredClone(this.project)
     if (
       !['preview', 'raw', 'film', 'angles'].includes(kind) ||
@@ -537,10 +555,174 @@ export class Studio {
       this.ai = undefined
     }
   }
+  private editorSummary(
+    target: EditorTarget,
+    name: string,
+    resolveName: string | undefined,
+    sources: EditorSource[],
+    cuts: Cut[],
+    source: string,
+    design: boolean,
+    request: string,
+  ) {
+    const fps = sources[0].fps
+    const total = cuts.reduce((sum, cut) => sum + (cut.end - cut.start), 0) / fps
+    const rows = cuts.slice(0, 20).map((cut, index) => {
+      const label = cut.angle
+        ? angleLabel[angles.indexOf(cut.angle as (typeof angles)[number])] || cut.angle
+        : ''
+      const meta = [
+        cut.round ? 'R' + cut.round : '',
+        cut.kills ? cut.kills + ' 杀' : '',
+        label,
+        sources.length > 1 ? basename(sources[cut.source].path) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return (
+        index +
+        1 +
+        '. ' +
+        ((cut.end - cut.start) / fps).toFixed(1) +
+        ' 秒' +
+        (meta ? ' · ' + meta : '')
+      )
+    })
+    return [
+      target === 'jianying'
+        ? '新建剪映草稿「' + name + '」'
+        : '在当前达芬奇工程「' + (resolveName || '未命名工程') + '」中新建时间线「' + name + '」',
+      '来源：' + source,
+      '方案：' + (design ? 'Codex 设计剪辑' : '保留现有顺序（不调用 Codex）'),
+      ...(design && request ? ['要求：' + request.slice(0, 200)] : []),
+      '结果：' + cuts.length + ' 段 · ' + total.toFixed(1) + ' 秒',
+      ...rows,
+      ...(cuts.length > 20 ? ['…其余 ' + (cuts.length - 20) + ' 段'] : []),
+    ].join('\n')
+  }
+
+  private async createEditor(v: any) {
+    const target = v?.target as EditorTarget
+    if (target !== 'jianying' && target !== 'resolve') throw Error('无效的剪辑软件')
+    if (this.editorBusy) throw Error('已有剪辑软件任务进行中')
+    if (this.ai) throw Error('已有模型任务运行中')
+    if (this.busy || this.data.jobs.some((job) => ['等待', '运行中'].includes(job.status)))
+      throw Error('请等待录制队列结束后再创建剪辑工程')
+    if (!installed(this.tools)) throw Error('请先在导出与队列安装录制组件')
+    const design = v.design !== false
+    const request = typeof v.request === 'string' ? v.request.trim().slice(0, 1200) : ''
+    const jobId = typeof v.job === 'string' ? v.job : ''
+    const job = jobId ? this.data.jobs.find((item) => item.id === jobId) : undefined
+    const snapshot = job ? this.db.get<{ p: EditProject }>('snapshot', job.id) : undefined
+    if (jobId) {
+      if (!job || job.status !== '完成') throw Error('请选择已完成的录制任务')
+      if (!snapshot?.p) throw Error('录制快照已被清理，请选择本地 MP4')
+    }
+    const project = snapshot?.p ?? this.project
+    const requested = typeof v.name === 'string' ? v.name.trim() : ''
+    const name = requested || (project.name + (target === 'jianying' ? ' · 剪映' : ' · 达芬奇')).slice(0, 80)
+    const nameProblem = editorNameError(name)
+    if (nameProblem) throw Error(nameProblem)
+    this.editorBusy = true
+    this.save('准备剪辑工程')
+    try {
+      let resolveInfo: Awaited<ReturnType<typeof resolveProjectInfo>> | undefined
+      if (target === 'jianying') checkJianyingTarget(name)
+      else {
+        resolveInfo = await resolveProjectInfo()
+        if (resolveInfo.timelines.includes(name))
+          throw Error('当前达芬奇工程已存在同名时间线「' + name + '」')
+      }
+      let files: string[]
+      if (job) files = jobVideos(job)
+      else {
+        files = await pick('files', ['mp4'])
+        if (!files.length) {
+          this.save('已取消选择素材')
+          return
+        }
+      }
+      if (!files.length) throw Error('录制任务没有 MP4 文件')
+      this.save('正在读取素材信息')
+      const sources = await probeVideos(join(this.tools, 'ff'), files)
+      const baseCuts = job && snapshot ? segments(sources, job, snapshot.p, this.assets) : segments(sources)
+      if (!baseCuts.length) throw Error('没有可写入的剪辑片段')
+      let cuts: Cut[] = baseCuts
+      if (design) {
+        if (this.ai) throw Error('已有模型任务运行中')
+        this.ai = new AbortController()
+        this.save('Codex 正在规划剪辑…')
+        try {
+          cuts = await directCuts(
+            baseCuts,
+            sources[0].fps,
+            request || '优先保留完整的击杀动作和残局，按节奏排列，删除无用等待。',
+            this.ai.signal,
+          )
+        } finally {
+          this.ai = undefined
+        }
+      }
+      const kinds: Record<RecordingJob['kind'], string> = {
+        preview: '样片',
+        film: '成片',
+        raw: '独立素材',
+        angles: '运镜素材',
+      }
+      const sourceLabel = job
+        ? '录制任务「' + snapshot!.p.name + '」· ' + kinds[job.kind] + ' · ' + job.preset
+        : '本地 MP4 ×' + sources.length
+      const detail = this.editorSummary(
+        target,
+        name,
+        resolveInfo?.name,
+        sources,
+        cuts,
+        sourceLabel,
+        design,
+        request,
+      )
+      if (!(await this.confirm(target === 'jianying' ? '写入剪映草稿？' : '写入达芬奇时间线？', detail))) {
+        this.save('已取消写入剪辑工程')
+        return
+      }
+      this.save(target === 'jianying' ? '正在写入剪映草稿' : '正在写入达芬奇时间线')
+      if (target === 'jianying') {
+        await installDraft(join(this.root, 'Editor'), name, sources, cuts)
+        const opened = await tryOpenDraft(name)
+        this.save(
+          opened.opened
+            ? '已创建并打开剪映草稿「' + name + '」'
+            : '已创建剪映草稿「' + name + '」，未自动打开：' + opened.message.slice(0, 160),
+        )
+      } else {
+        const result = await installResolve(name, sources, cuts)
+        this.save(
+          '已在达芬奇工程「' +
+            result.project +
+            '」创建时间线「' +
+            result.timeline +
+            '」，共 ' +
+            result.clips +
+            ' 段',
+        )
+      }
+    } catch (error) {
+      this.save('剪辑工程未创建')
+      throw error
+    } finally {
+      this.ai = undefined
+      this.editorBusy = false
+      this.save()
+    }
+  }
+
   async call(command: string, v: any = {}): Promise<any> {
     const s = this.data,
       p = this.project
     if (this.maintaining && command !== 'state') throw Error('存储操作中，请稍候')
+    if (this.editorBusy && !['state', 'editor', 'cancelAI'].includes(command))
+      throw Error('剪辑软件工程处理中，请稍候')
     switch (command) {
       case 'saveStyle': {
         const name = String(v.name || '')
@@ -567,11 +749,12 @@ export class Studio {
         if (
           this.importing ||
           this.busy ||
+          this.editorBusy ||
           this.ai ||
           this.installing ||
           s.jobs.some((j) => j.status === '等待')
         )
-          throw Error('请等待导入、模型及录制任务结束后再管理存储')
+          throw Error('请等待导入、模型、剪辑软件及录制任务结束后再管理存储')
         this.maintaining = true
         try {
           const inspect = () => inventory(this.db, this.storage, this.assets, this.sharedCache)
@@ -890,6 +1073,9 @@ export class Studio {
         }
         break
       }
+      case 'editor':
+        await this.createEditor(v)
+        break
       case 'test': {
         const a = profileSchema.parse(v.profile)
         const saved = s.profiles.find((x) => x.id === a.id && x.url === a.url)
@@ -1069,6 +1255,7 @@ export class Studio {
   }
   async tool(name: string, args: any) {
     if (this.maintaining) throw Error('存储操作中')
+    if (this.editorBusy) throw Error('剪辑软件工程处理中')
     const p = this.project,
       list = candidates(p, this.assets),
       rev = p.revision

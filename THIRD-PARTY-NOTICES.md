@@ -17,3 +17,13 @@ Installed Chromium/Google Chrome and Steam/Counter-Strike 2 are separately provi
 The local parser uses demoinfocs-golang v6.0.0-rc.2 (MIT). The optional static geometry helper uses ValveResourceFormat 20.1.7467 (MIT). The MCP SDK, ws and Zod are MIT-licensed. See the dependency notices in resources/studio and the package licenses. The source archives for the helper projects are available from their upstream repositories: https://github.com/markus-wa/demoinfocs-golang and https://github.com/ValveResourceFormat/ValveResourceFormat .
 
 The Windows installer does not redistribute the game, Codex, HLAE or FFmpeg. Studio provisions AdvancedFX HLAE 2.193.2 and the Gyan FFmpeg 9.1 essentials build on request. The upstream projects provide source, license information and distribution conditions at https://github.com/advancedfx/advancedfx , https://ffmpeg.org/legal.html and https://www.gyan.dev/ffmpeg/builds/ . Use HLAE only for local offline demo production.
+
+## Optional local editing MCP services
+
+The optional "hand to editing software" feature starts locally installed MCP services. They are not bundled with, or redistributed by, the CS Demo Hub installer:
+
+- jianying-draft-mcp 0.1.1 by Angelo236, Apache-2.0, uses pyJianYingDraft 0.3.0 (Apache-2.0) and the MCP Python SDK. Source and notices: https://github.com/Angelo236/jianying-draft-mcp .
+- @capcut/jianying-mcp 0.8.118, © Bytedance Ltd. and/or its Affiliates, distributed by Jianying under its own license terms. Source and terms: https://www.jianying.com/ . CS Demo Hub only uses its project lookup and open functions.
+- davinci-resolve-lua-mcp 0.2.0 by Saad Khan, MIT. Source: https://github.com/saadk408/davinci-resolve-lua-mcp . The upstream project and DaVinci Resolve are not distributed with this application.
+
+CS Demo Hub does not submit editing or generation tasks to these services except through the local, user-confirmed workflow described in the Studio guide. Users must install and use these services under their own licenses. DaVinci Resolve and its Lua scripting interface are provided by Blackmagic Design; Jianying is provided by Bytedance and/or its affiliates.

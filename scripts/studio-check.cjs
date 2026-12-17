@@ -162,6 +162,16 @@ const data = fs.mkdtempSync(path.resolve('.test-data/hs-check-'))
         await page.waitForFunction(() => document.querySelector('.hs video')?.readyState >= 1)
       }
     }
+    await page.locator('.flowSteps button').nth(3).click()
+    await page.getByLabel('剪辑软件').waitFor()
+    assert.equal(await page.getByLabel('剪辑软件').locator('option').count(), 2)
+    assert.equal(await page.getByLabel('剪辑软件').inputValue(), 'jianying')
+    assert.equal(await page.getByLabel('剪辑来源').locator('option').last().getAttribute('value'), 'local')
+    assert.equal(await page.getByLabel('剪辑方案').inputValue(), 'codex')
+    await page.getByLabel('剪辑方案').selectOption('preserve')
+    await page.getByLabel('剪辑软件').selectOption('resolve')
+    assert.equal(await page.getByRole('button', { name: '写入可编辑工程', exact: true }).isEnabled(), true)
+    await page.getByLabel('剪辑软件').selectOption('jianying')
     for (const [w, h] of [
       [1440, 930],
       [1080, 720],

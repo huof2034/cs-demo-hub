@@ -191,6 +191,7 @@ export type RecordingJob = {
 export type StudioState = {
   styles?: import('./production').SavedStyle[]
   paused?: boolean
+  editing?: boolean
   profileLinks?: Record<string, import('./players').Pro>
   pendingMatches?: number[]
   projects: EditProject[]
