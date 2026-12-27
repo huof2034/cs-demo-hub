@@ -1,3 +1,4 @@
+import { draftName } from '../../shared/editor-name'
 import { Storage } from './Storage'
 import { directions, styled, type Style, estimate } from '../../shared/production'
 import { useState, useEffect, useRef } from 'react'
@@ -260,7 +261,9 @@ export function StudioPage({
   const editorProjectName = editorJob
     ? s.projects.find((item) => item.id === editorJob.project)?.name || p.name
     : p.name
-  const editorPlaceholder = (editorProjectName + (editorTarget === 'jianying' ? ' · 剪映' : ' · 达芬奇')).slice(0, 80)
+  const editorPlaceholder = editorTarget === 'jianying'
+    ? draftName(editorProjectName)
+    : (editorProjectName + ' · 达芬奇').slice(0, 80)
   async function writeEditor() {
     const data = await act('editor', {
       target: editorTarget,
@@ -1228,7 +1231,7 @@ export function StudioPage({
                     <input
                       aria-label="剪辑工程名称"
                       value={editorName}
-                      maxLength={80}
+                      maxLength={editorTarget === 'jianying' ? 64 : 80}
                       placeholder={editorPlaceholder}
                       onChange={(event) => setEditorName(event.target.value)}
                     />
@@ -1250,6 +1253,17 @@ export function StudioPage({
                     {s.editing ? '正在处理…' : '写入可编辑工程'}
                   </button>
                 </div>
+                {editorTarget === 'jianying' && (
+                  <div className="hsrow">
+                    <small>草稿名预览　{draftName(editorProjectName, editorName)}　·　重名自动编号</small>
+                    {s.lastDraft && (
+                      <button disabled={s.editing} onClick={() => void act('reopenDraft')}>
+                        打开上次草稿「{s.lastDraft}」
+                      </button>
+                    )}
+                  </div>
+                )}
+                {s.status && <p role="status" style={{overflowWrap: 'anywhere'}}>{s.status}</p>}
                 <p>
                   {editorTarget === 'jianying'
                     ? '剪映：在默认本地草稿库新建独立草稿，素材副本保存在工坊 Editor 目录。'

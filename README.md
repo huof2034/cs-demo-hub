@@ -1,22 +1,41 @@
 # CS Demo Hub
 
-Windows 上的 CS2 比赛 Demo 下载、回放与高光制作工具。浏览 HLTV 比赛、关注战队、按赛事查找比赛，下载后在本机 CS2 中播放；2.0.0 新增「高光工坊」，可以把本地录像剪成第一视角或电影机位集锦，并在应用内完成预览、精剪、配乐和导出。2.2.0 起还可以把已完成的录制任务或本地 MP4 交给剪映或达芬奇，生成可继续编辑的工程。
+**一场 Demo，一部高光片。** 在 Windows 上查找 CS2 比赛、下载录像，按选手筛出多杀和残局。用高光工坊录制第一视角和电影镜头，在本机完成剪辑，或把素材交给剪映和达芬奇继续精剪。
 
 [下载 Windows 安装包](https://github.com/huof2034/cs-demo-hub/releases/latest) · [版本记录](https://github.com/huof2034/cs-demo-hub/releases) · [反馈问题](https://github.com/huof2034/cs-demo-hub/issues) · [高光工坊使用说明](docs/Studio.md)
 
-![CS Demo Hub 界面](docs/界面预览.png)
+[![CS Demo Hub 横版发布片封面，一场 Demo，一部高光片。点击下载有声完整版](docs/media/launch-cover.png)](https://github.com/huof2034/cs-demo-hub/releases/download/v2.2.1/CS-Demo-Hub-Launch.mp4)
+
+[下载有声宣传片 · 44 秒 · 1080p](https://github.com/huof2034/cs-demo-hub/releases/download/v2.2.1/CS-Demo-Hub-Launch.mp4)　·　[16:9 封面](docs/media/launch-cover.png)　·　[4:3 封面](https://github.com/huof2034/cs-demo-hub/releases/download/v2.2.1/Cover-4x3.png)　·　[3:4 封面](https://github.com/huof2034/cs-demo-hub/releases/download/v2.2.1/Cover-3x4.png)
+
+<details>
+<summary>在本页播放宣传片（静音循环预览）</summary>
+
+![从选手检索、高光筛选和 Codex 编排，到剪映草稿与六段实战镜头](docs/media/launch-preview.webp)
+
+片中从 KSCERATO 的 4 份本地录像中筛出 11 段高光，交给 Codex 选出 6 段。界面经过调色，剪映时间线为演示动画。基础筛选可在本地完成，Codex 和外部剪辑软件为可选功能。
+
+</details>
+
+## 2.2.1 更新
+
+- 生成剪映草稿前可预览名称。Hub 会处理不兼容的字符，遇到同名草稿会自动加编号。
+- 修复素材时长取整导致的末帧越界。仅对受影响的片段收短一帧，原视频保持不变。
+- 草稿写入后若没有自动打开，回到剪映首页，再点「打开上次草稿」。无需重复生成草稿或调用 Codex。
+
+[本版更新说明](docs/RELEASE_NOTES.md) · [历史版本](docs/CHANGELOG.md)
 
 ## 2.2.0 更新
 
 高光工坊的「导出与队列 → 交给剪辑软件」可以把已完成的录制任务或本地 MP4 写入剪映或达芬奇。选择目标、来源和「Codex 设计剪辑」或「保留现有顺序」，确认片段顺序、每段时长和总时长后再写入。剪映创建独立草稿，达芬奇在当前打开的工程中新建时间线。写入前需要本机已安装对应 MCP；剪映自动打开需要登录剪映，达芬奇需要先运行 `resolve_mcp_bridge`。该功能只生成可编辑工程，不代替最终导出。
-
-[本版更新说明](docs/RELEASE_NOTES.md) · [历史版本](docs/CHANGELOG.md)
 
 ## 2.1.0 更新
 
 在高光工坊的「存储管理」中查看项目占用、迁移素材或清理缓存。挑选高光时可选赛事精选、纯第一视角、电影回放或极速连杀。录制前会估算磁盘空间。修复多地图批量删除残留记录，增加到期提醒与原件保护。
 
 ## 功能
+
+![CS Demo Hub 界面](docs/界面预览.png)
 
 ### 比赛、下载与回放
 
@@ -47,7 +66,7 @@ Windows 上的 CS2 比赛 Demo 下载、回放与高光制作工具。浏览 HLT
 
 需要 Windows 10/11 x64、Google Chrome、Steam 和已安装的 Counter-Strike 2。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 和 FFmpeg 会在首次使用时按固定来源和 SHA-256 下载。当前安装包未做代码签名。
 
-从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.2.0-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
+从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.2.1-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
 
 **1.1.0 及以上版本可以在软件内检查并安装正式版更新。** 1.0.3 及以前版本没有自动更新模块，需要手动安装一次新版。覆盖安装会保留设置、下载记录、Demo 文件和高光工坊数据。推荐继续使用原安装位置。
 
@@ -107,6 +126,7 @@ Windows 上的 CS2 比赛 Demo 下载、回放与高光制作工具。浏览 HLT
 
 ```powershell
 npm ci
+node node_modules/electron/install.js
 npm run build:parser
 npm run build:map
 npm run build

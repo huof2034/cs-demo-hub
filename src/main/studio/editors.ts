@@ -8,8 +8,16 @@ import { copyFile, mkdir, writeFile, readFile, unlink, rmdir } from 'node:fs/pro
 import { z } from 'zod'
 import { codex } from '../ai/codex'
 import { run } from './media'
-import { applyDecision, decision, planForJianying, type Cut, type EditorSource } from './editor-plan'
+import {
+  alignDraftCuts,
+  applyDecision,
+  decision,
+  planForJianying,
+  type Cut,
+  type EditorSource,
+} from './editor-plan'
 import type { RecordingJob } from '../../shared/studio'
+import { draftName, draftNameError } from '../../shared/editor-name'
 export type { EditorSource } from './editor-plan'
 
 const local = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
@@ -22,7 +30,9 @@ const services = {
   draft: { command: join(mcp, 'jianying-draft-mcp', '.venv', 'Scripts', 'jianying-draft-mcp.exe'), args: [] },
   official: {
     command: node,
-    args: [join(mcp, 'jianying-official', 'node_modules', '@capcut', 'jianying-mcp', 'bin', 'jianying-mcp.cjs')],
+    args: [
+      join(mcp, 'jianying-official', 'node_modules', '@capcut', 'jianying-mcp', 'bin', 'jianying-mcp.cjs'),
+    ],
   },
   resolve: { command: node, args: [join(mcp, 'davinci-resolve-lua-mcp', 'server', 'index.js')] },
 }
@@ -32,7 +42,7 @@ const labels: Record<keyof typeof services, string> = {
   resolve: '达芬奇',
 }
 const allowed: Record<keyof typeof services, string[]> = {
-  draft: ['validate_draft_plan', 'create_draft', 'install_draft', 'get_capabilities'],
+  draft: ['probe_media', 'validate_draft_plan', 'create_draft', 'install_draft', 'get_capabilities'],
   official: ['list_projects', 'open_project'],
   resolve: ['resolve_status', 'get_project_info', 'list_timelines', 'run_lua'],
 }
@@ -47,11 +57,26 @@ export function editorNameError(name: string): string | undefined {
   return
 }
 
+export function nextDraftName(
+  project: string,
+  requested: string,
+  taken = (name: string) => existsSync(join(drafts, name)),
+) {
+  for (let i = 1; i <= 1000; i++) {
+    const name = draftName(project, requested, i)
+    const problem = draftNameError(name)
+    if (problem) throw Error(problem)
+    if (!taken(name)) return name
+  }
+  throw Error('已有太多同名草稿，请修改工程名称')
+}
+
 export function checkJianyingTarget(name: string): void {
+  const problem = draftNameError(name)
+  if (problem) throw Error(problem)
   if (![services.draft.command, ...services.draft.args].every(existsSync))
     throw Error('本机缺少剪映草稿 MCP，请先安装 jianying-draft-mcp')
-  if (!existsSync(join(drafts, 'root_meta_info.json')))
-    throw Error('请先打开剪映，确认已启用默认本地草稿库')
+  if (!existsSync(join(drafts, 'root_meta_info.json'))) throw Error('请先打开剪映，确认已启用默认本地草稿库')
   if (existsSync(join(drafts, name))) throw Error('剪映中已有同名草稿「' + name + '」，请修改工程名称')
 }
 
@@ -81,7 +106,7 @@ async function connect<T>(
   const options = services[kind]
   if (![options.command, ...options.args].every((path) => existsSync(path)))
     throw Error('缺少本机 MCP 或 Node.js 组件 · ' + labels[kind])
-  const client = new Client({ name: 'cs-demo-hub', version: '2.2.0' })
+  const client = new Client({ name: 'cs-demo-hub', version: '2.2.1' })
   const env: Record<string, string> = {
     PYTHONUTF8: '1',
     JIANYING_ASSET_ROOT: join(root, 'Media'),
@@ -118,7 +143,9 @@ async function connect<T>(
     return await action(async (name, args = {}) => {
       if (!allowed[kind].includes(name) || !tools.some((tool) => tool.name === name))
         throw Error('MCP 工具不可用 · ' + name)
-      const response = await client.callTool({ name, arguments: args })
+      const response = await client.callTool({ name, arguments: args }, undefined, {
+        timeout: kind === 'draft' ? 300000 : 60000,
+      })
       let data: any = response.structuredContent || (response.content as any[])?.[0]?.text
       if (typeof data === 'string') {
         try {
@@ -187,7 +214,10 @@ export async function probeVideos(ff: string, input: string[]): Promise<EditorSo
       +v.nb_frames < 1
     )
       throw Error('请选择恒定帧率的 24、25、30、50 或 60 FPS 素材')
-    if (sources.length && (sources[0].fps !== fps || sources[0].width !== v.width || sources[0].height !== v.height))
+    if (
+      sources.length &&
+      (sources[0].fps !== fps || sources[0].width !== v.width || sources[0].height !== v.height)
+    )
       throw Error('请选择相同帧率和分辨率的素材')
     sources.push({ path, fps, width: v.width, height: v.height, frames: +v.nb_frames })
   }
@@ -217,11 +247,15 @@ export async function directCuts(original: Cut[], fps: number, request: string, 
   return applyDecision(original, parsed)
 }
 
-export async function installDraft(root: string, name: string, originalSources: EditorSource[], originalCuts: Cut[]) {
-  const problem = editorNameError(name)
+export async function installDraft(
+  root: string,
+  name: string,
+  originalSources: EditorSource[],
+  originalCuts: Cut[],
+) {
+  const problem = draftNameError(name)
   if (problem) throw Error(problem)
-  if (!existsSync(join(drafts, 'root_meta_info.json')))
-    throw Error('请先打开剪映，确认已启用默认本地草稿库')
+  if (!existsSync(join(drafts, 'root_meta_info.json'))) throw Error('请先打开剪映，确认已启用默认本地草稿库')
   if (existsSync(join(drafts, name))) throw Error('已有同名草稿「' + name + '」，请更换名称')
   const { sources, cuts } = usedSources(originalSources, originalCuts)
   const id = randomUUID()
@@ -238,17 +272,25 @@ export async function installDraft(root: string, name: string, originalSources: 
       await copyFile(source.path, target, constants.COPYFILE_EXCL)
       copied.push(target)
     }
-    await writeFile(planPath, JSON.stringify(planForJianying(name, sources, cuts, files)), { flag: 'wx' })
-    copied.push(planPath)
-    await connect('draft', root, async (call) => {
+    const adjusted = await connect('draft', root, async (call) => {
+      const durations: number[] = []
+      for (const relative_path of files) {
+        const facts = await call('probe_media', { relative_path })
+        durations.push(facts.duration_us)
+      }
+      const { aligned, adjusted } = alignDraftCuts(sources, cuts, durations)
+      const plan = planForJianying(name, sources, aligned, files)
+      await writeFile(planPath, JSON.stringify(plan), { flag: 'wx' })
+      copied.push(planPath)
       await call('validate_draft_plan', { plan_path: planRelative })
       await call('create_draft', { plan_path: planRelative, request_id: id })
       await call('install_draft', { request_id: id, name })
+      return adjusted
     })
     const saved = JSON.parse(await readFile(join(drafts, name, 'draft_content.json'), 'utf8'))
     if (saved.tracks?.find((track: any) => track.type === 'video')?.segments?.length !== cuts.length)
       throw Error('草稿已写入，但片段数量与计划不一致，请在剪映中检查')
-    return join(drafts, name)
+    return { adjusted }
   } catch (error) {
     if (!existsSync(join(drafts, name))) {
       for (const file of copied) await unlink(file).catch(() => {})
@@ -266,8 +308,13 @@ export function findDraft(list: any, name: string): any {
 
 export async function openDraft(name: string) {
   return connect('official', '', async (call) => {
-    const list = await call('list_projects', { kind: 'editor', query: name })
-    const match = findDraft(list, name)
+    let match
+    for (const delay of [0, 600, 1500]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay))
+      const list = await call('list_projects', { kind: 'editor', query: name })
+      match = findDraft(list, name)
+      if (match) break
+    }
     if (!match) throw Error('剪映还没有唯一匹配的草稿，请返回剪映首页或重启剪映后再试')
     const opened = await call('open_project', { kind: 'editor', projectId: match.project_id })
     if (opened?.confirmationRequired || opened?.requiresConfirmation || opened?.switchToken)
@@ -277,7 +324,9 @@ export async function openDraft(name: string) {
   })
 }
 
-export async function tryOpenDraft(name: string): Promise<{ opened: boolean; needLogin?: boolean; message: string }> {
+export async function tryOpenDraft(
+  name: string,
+): Promise<{ opened: boolean; needLogin?: boolean; message: string }> {
   try {
     await openDraft(name)
     return { opened: true, message: '已打开剪映草稿' }
@@ -321,11 +370,7 @@ export async function resolveProjectInfo(): Promise<ResolveProject> {
   })
 }
 
-function resolveScript(
-  name: string,
-  sources: EditorSource[],
-  cuts: Cut[],
-): string {
+function resolveScript(name: string, sources: EditorSource[], cuts: Cut[]): string {
   const paths = sources.map((source) => luaString(source.path)).join(', ')
   const clips = cuts
     .map(

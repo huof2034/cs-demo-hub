@@ -189,6 +189,7 @@ export type RecordingJob = {
   wav: boolean
 }
 export type StudioState = {
+  lastDraft?: string
   styles?: import('./production').SavedStyle[]
   paused?: boolean
   editing?: boolean

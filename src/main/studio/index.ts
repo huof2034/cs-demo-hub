@@ -14,7 +14,7 @@ import { isWithin } from '../archive'
 import { installed, componentVersion, provision } from './components'
 import { render, type Asset } from './jobs'
 import { music, storyboard, inspectExport } from './media'
-import { validate, profileSchema, endpoint, context, directorScope, direct } from '../ai/director'
+import { validate, profileSchema, endpoint, context, sanitize, directorScope, direct } from '../ai/director'
 import { codex } from '../ai/codex'
 import {
   presets,
@@ -35,6 +35,7 @@ import { gameRunning, ensureSteam } from '../game'
 import { openBridge } from '../mcp/bridge'
 import {
   checkJianyingTarget,
+  nextDraftName,
   directCuts,
   editorNameError,
   installDraft,
@@ -596,6 +597,7 @@ export class Studio {
       '方案：' + (design ? 'Codex 设计剪辑' : '保留现有顺序（不调用 Codex）'),
       ...(design && request ? ['要求：' + request.slice(0, 200)] : []),
       '结果：' + cuts.length + ' 段 · ' + total.toFixed(1) + ' 秒',
+      ...(target === 'jianying' ? ['如素材时长向下取整，越界片段的末尾将缩短 1 帧。'] : []),
       ...rows,
       ...(cuts.length > 20 ? ['…其余 ' + (cuts.length - 20) + ' 段'] : []),
     ].join('\n')
@@ -620,7 +622,9 @@ export class Studio {
     }
     const project = snapshot?.p ?? this.project
     const requested = typeof v.name === 'string' ? v.name.trim() : ''
-    const name = requested || (project.name + (target === 'jianying' ? ' · 剪映' : ' · 达芬奇')).slice(0, 80)
+    const name = target === 'jianying'
+      ? nextDraftName(project.name, requested)
+      : requested || (project.name + ' · 达芬奇').slice(0, 80)
     const nameProblem = editorNameError(name)
     if (nameProblem) throw Error(nameProblem)
     this.editorBusy = true
@@ -656,7 +660,8 @@ export class Studio {
           cuts = await directCuts(
             baseCuts,
             sources[0].fps,
-            request || '优先保留完整的击杀动作和残局，按节奏排列，删除无用等待。',
+            sanitize(request, this.assets.flatMap((asset) => Object.values(asset.players).map((player) => player.name))) ||
+              '优先保留完整的击杀动作和残局，按节奏排列，删除无用等待。',
             this.ai.signal,
           )
         } finally {
@@ -688,12 +693,15 @@ export class Studio {
       }
       this.save(target === 'jianying' ? '正在写入剪映草稿' : '正在写入达芬奇时间线')
       if (target === 'jianying') {
-        await installDraft(join(this.root, 'Editor'), name, sources, cuts)
+        const {adjusted} = await installDraft(join(this.root, 'Editor'), name, sources, cuts)
+        this.data.lastDraft = name
+        this.save('已写入剪映草稿「' + name + '」，正在尝试打开')
         const opened = await tryOpenDraft(name)
         this.save(
-          opened.opened
+          (opened.opened
             ? '已创建并打开剪映草稿「' + name + '」'
-            : '已创建剪映草稿「' + name + '」，未自动打开：' + opened.message.slice(0, 160),
+            : '已创建剪映草稿「' + name + '」，未自动打开：' + opened.message.slice(0, 160)) +
+          (adjusted ? ' · 按剪映时长对齐，' + adjusted + ' 段末尾各缩短 1 帧' : ''),
         )
       } else {
         const result = await installResolve(name, sources, cuts)
@@ -708,7 +716,7 @@ export class Studio {
         )
       }
     } catch (error) {
-      this.save('剪辑工程未创建')
+      this.save('剪辑操作未完成 · ' + (error as Error).message.slice(0, 280))
       throw error
     } finally {
       this.ai = undefined
@@ -1070,6 +1078,19 @@ export class Studio {
           j.status = '等待'
           j.progress = 0
           void this.pump()
+        }
+        break
+      }
+      case 'reopenDraft': {
+        const name = this.data.lastDraft
+        if (!name) throw Error('还没有已创建的草稿')
+        this.editorBusy = true
+        try {
+          this.save('正在打开剪映草稿「' + name + '」')
+          const result = await tryOpenDraft(name)
+          this.save('草稿「' + name + '」 · ' + result.message.slice(0, 180))
+        } finally {
+          this.editorBusy = false
         }
         break
       }

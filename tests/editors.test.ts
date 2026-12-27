@@ -7,11 +7,19 @@ import { codex } from '../src/main/ai/codex'
 import {
   directCuts,
   editorNameError,
+  nextDraftName,
   findDraft,
   usedSources,
   type EditorSource,
 } from '../src/main/studio/editors'
-import { applyDecision, planForJianying, segments, type Cut } from '../src/main/studio/editor-plan'
+import { draftName, draftNameError } from '../src/shared/editor-name'
+import {
+  alignDraftCuts,
+  applyDecision,
+  planForJianying,
+  segments,
+  type Cut,
+} from '../src/main/studio/editor-plan'
 
 const sources: EditorSource[] = [
   { path: 'D:\\clips\\one.mp4', width: 2560, height: 1440, fps: 60, frames: 300 },
@@ -58,7 +66,14 @@ describe('editor plans', () => {
       { source: 0, start: 10, end: 100, round: 2, kills: 2, angle: 'pov' },
       { source: 1, start: 0, end: 120, round: 3, kills: 1, angle: 'side' },
     ]
-    expect(applyDecision(original, { cuts: [{ index: 1, trimIn: 0, trimOut: 10 }, { index: 0, trimIn: 4, trimOut: 0 }] })).toEqual([
+    expect(
+      applyDecision(original, {
+        cuts: [
+          { index: 1, trimIn: 0, trimOut: 10 },
+          { index: 0, trimIn: 4, trimOut: 0 },
+        ],
+      }),
+    ).toEqual([
       { source: 1, start: 0, end: 110, round: 3, kills: 1, angle: 'side' },
       { source: 0, start: 14, end: 100, round: 2, kills: 2, angle: 'pov' },
     ])
@@ -67,7 +82,12 @@ describe('editor plans', () => {
   })
 
   it('maps a recorded film-job timeline into non-overlapping source ranges', () => {
-    const job = { id: 'job', kind: 'film', files: ['D:\\out\\film-0.mp4'], status: '完成' } as unknown as RecordingJob
+    const job = {
+      id: 'job',
+      kind: 'film',
+      files: ['D:\\out\\film-0.mp4'],
+      status: '完成',
+    } as unknown as RecordingJob
     const cuts = segments(sources.slice(0, 1), job, edit, [asset])
     expect(cuts.length).toBe(2)
     expect(cuts[0].start).toBe(0)
@@ -117,17 +137,19 @@ describe('editor plans', () => {
     expect(editorNameError('')).toBeTruthy()
     expect(editorNameError('..')).toBeTruthy()
     expect(editorNameError('bad/name')).toBeTruthy()
-    expect(findDraft({ projects: [{ project_id: '1', draft_name: 'CSDH-MCP-Test' }] }, 'CSDH-MCP-Test')).toEqual({
+    expect(
+      findDraft({ projects: [{ project_id: '1', draft_name: 'CSDH-MCP-Test' }] }, 'CSDH-MCP-Test'),
+    ).toEqual({
       project_id: '1',
       draft_name: 'CSDH-MCP-Test',
     })
-    expect(findDraft({ projects: [{ project_id: '1', draft_name: 'other' }] }, 'CSDH-MCP-Test')).toBeUndefined()
+    expect(
+      findDraft({ projects: [{ project_id: '1', draft_name: 'other' }] }, 'CSDH-MCP-Test'),
+    ).toBeUndefined()
   })
 
   it('sends only clip metadata to Codex and validates its result', async () => {
-    vi.mocked(codex).mockResolvedValueOnce(
-      JSON.stringify({ cuts: [{ index: 0, trimIn: 10, trimOut: 20 }] }),
-    )
+    vi.mocked(codex).mockResolvedValueOnce(JSON.stringify({ cuts: [{ index: 0, trimIn: 10, trimOut: 20 }] }))
     const cuts = await directCuts(
       [{ source: 0, start: 0, end: 300, round: 4, kills: 3, angle: 'pov' }],
       60,
@@ -142,5 +164,48 @@ describe('editor plans', () => {
     expect(prompt).not.toMatch(/D:\\\\|\.mp4|[A-Za-z]:[\\/]/)
     vi.mocked(codex).mockResolvedValueOnce('not json')
     await expect(directCuts(cuts, 60, '')).rejects.toThrow('JSON')
+  })
+})
+
+describe('local Jianying draft contract', () => {
+  it('cleans both automatic and user-provided names before invoking Codex', () => {
+    expect(draftName('我的集锦')).toBe('我的集锦 - 剪映')
+    expect(draftName('示例 · 个人高光')).toBe('示例 个人高光 - 剪映')
+    expect(draftName('示例', '系列 · 剪映')).toBe('系列 剪映')
+    for (const unsafe of ['...', 'CON', 'aux.mp4', 'LPT9', '🌟', 'a/b:3', '中'.repeat(80)]) {
+      const clean = draftName('', unsafe)
+      expect(draftNameError(clean)).toBeUndefined()
+      const duplicate = nextDraftName('', unsafe, (n) => n === clean)
+      expect(duplicate).not.toBe(clean)
+      expect(draftNameError(duplicate)).toBeUndefined()
+    }
+    expect(draftNameError('我的集锦 · 剪映')).toBeTruthy()
+  })
+
+  it('only trims a terminal overshoot from MediaInfo millisecond rounding', () => {
+    const src = [{ ...sources[0], frames: 6395 }]
+    const cuts = [
+      { source: 0, start: 0, end: 5855 },
+      { source: 0, start: 5855, end: 6395 },
+    ]
+    const { aligned, adjusted } = alignDraftCuts(src, cuts, [106583000])
+    expect(adjusted).toBe(1)
+    expect(aligned.map((c) => c.end)).toEqual([5855, 6394])
+    expect(alignDraftCuts(src, cuts, [106584000]).adjusted).toBe(0)
+    expect(() => alignDraftCuts(src, cuts, [105000000])).toThrow()
+    expect(() => alignDraftCuts(src, [{ source: 0, start: 6394, end: 6395 }], [106583000])).toThrow()
+    const plan = planForJianying('draft', src, aligned, ['id/1.mp4'])
+    expect(plan.main[1].duration_us + plan.main[1].source_start_us).toBeLessThanOrEqual(106583000)
+  })
+
+  it('keeps reordered clips frame-aligned without gaps', () => {
+    const cuts = Array.from({ length: 80 }, (_, i) => ({ source: 0, start: i, end: i + 2 }))
+    const plan = planForJianying('draft', sources.slice(0, 1), cuts, ['1.mp4'])
+    let next = 0
+    plan.main.forEach((item, i) => {
+      expect(item.target_start_us).toBe(next)
+      next += item.duration_us
+      expect(Math.abs(next - Math.round(((i + 1) * 2e6) / 60))).toBeLessThanOrEqual(1)
+    })
   })
 })
