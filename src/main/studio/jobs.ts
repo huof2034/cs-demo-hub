@@ -3,6 +3,7 @@ import type { Settings } from '../../shared/types'
 import { join, parse } from 'node:path'
 import { mkdir, copyFile, readFile, writeFile, rm, mkdtemp } from 'node:fs/promises'
 import { takeKeys } from './cache'
+import { expectsTravel, useServerPlayback } from './playback'
 import { existsSync } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { ensureSteam, gameRunning } from '../game'
@@ -11,13 +12,7 @@ import { freeBytes } from '../archive'
 import { capture } from './record'
 import { nvenc, verify, verifyTake, compose, review, hash } from './media'
 import { checkAngles, planCamera } from './camera'
-import {
-  presets,
-  type RecordingJob,
-  type EditProject,
-  type DemoAsset,
-  type Analysis,
-} from '../../shared/studio'
+import { presets, type RecordingJob, type EditProject, type DemoAsset, type Analysis } from '../../shared/studio'
 export interface Asset extends DemoAsset {
   source: string
   index: string
@@ -42,13 +37,18 @@ export async function render(
   const ff = join(tools, 'ff'),
     cache = join(root, 'takes')
   const output = join(dest, 'Studio-' + job.id)
+  const modes = new Map<string, boolean>()
+  const selected = new Set(p.edit.clips.map((c) => c.ref))
+  for (const asset of assets) {
+    if (asset.highlights.some((h) => selected.has(h.id))) modes.set(asset.id, await useServerPlayback(asset))
+  }
   const items = p.edit.clips.map((clip, i) => {
     const asset = assets.find((a) => a.highlights.some((h) => h.id === clip.ref))!
     const h = asset.highlights.find((h) => h.id === clip.ref)!
     const speed = separate ? 1 : clip.speed
     const rate = speed < 1 ? Math.max(fps, 120) : fps
     const ref = raw ? { ...clip, angle: 'pov' as const, keys: [] } : clip
-    const keys = takeKeys(job, p, asset, h, ref, rate)
+    const keys = takeKeys(job, p, asset, h, ref, rate, modes.get(asset.id))
     const folder = join(cache, keys.find((x) => existsSync(join(cache, x, 'done'))) || keys[0])
     return {
       asset,
@@ -61,8 +61,7 @@ export async function render(
       i,
       video: join(folder, 'clip.mp4'),
       audio: join(folder, 'audio.wav'),
-      duration:
-        ((ref.angle === 'opponent' ? Math.min(clip.end, h.first) : clip.end) - clip.start) / asset.rate,
+      duration: ((ref.angle === 'opponent' ? Math.min(clip.end, h.first) : clip.end) - clip.start) / asset.rate,
       start: 0,
     }
   })
@@ -80,7 +79,7 @@ export async function render(
     signal.throwIfAborted()
     await Promise.all(
       items.slice(offset, offset + 3).map(async (t) => {
-        if (separate) {
+        if (separate && (!modes.get(t.asset.id) || job.captureVersion === 2)) {
           const old = job.files.find(
             (f) =>
               f.endsWith('-' + (t.i + 1) + '-R' + t.h.round + '.mp4') &&
@@ -128,20 +127,14 @@ export async function render(
   let fallbacks = 0
   job.progress = 0.7 * (1 - pending.length / items.length)
   for (const t of items)
-    if (
-      ready.has(t.folder) &&
-      !resume.has(t.i) &&
-      (await readFile(join(t.folder, 'done'), 'utf8')) === 'true'
-    )
+    if (ready.has(t.folder) && !resume.has(t.i) && (await readFile(join(t.folder, 'done'), 'utf8')) === 'true')
       fallbacks++
   for (const asset of new Set(pending.map((t) => t.asset))) {
     if ((await hash(asset.source)) !== asset.id) throw Error('源录像已更改，请重新导入')
     const analysis: Analysis = JSON.parse(await readFile(asset.index, 'utf8'))
     for (const rate of new Set(pending.filter((t) => t.asset === asset).map((t) => t.rate))) {
       const group = [
-        ...new Map(
-          pending.filter((t) => t.asset === asset && t.rate === rate).map((t) => [t.folder, t]),
-        ).values(),
+        ...new Map(pending.filter((t) => t.asset === asset && t.rate === rate).map((t) => [t.folder, t])).values(),
       ]
       if (!group.length) continue
       signal.throwIfAborted()
@@ -175,14 +168,7 @@ export async function render(
           angle: group[i].clip.angle === 'follow' ? ('push' as const) : ('follow' as const),
         }))
         const shots = alternatives.map((clip, k) => planCamera(analysis, group[blocked[k]].h, clip))
-        await checkAngles(
-          join(scripts, 'MapCheck.exe'),
-          settings.gamePath,
-          analysis,
-          shots,
-          alternatives,
-          signal,
-        )
+        await checkAngles(join(scripts, 'MapCheck.exe'), settings.gamePath, analysis, shots, alternatives, signal)
         shots.forEach((shot, k) => {
           if (!shot.fallback) clips[blocked[k]] = shot
         })
@@ -194,10 +180,11 @@ export async function render(
       const ended = new Set<number>()
       const failures: string[] = []
       try {
-        notify('载入 ' + asset.map + ' · ' + rate + ' fps')
+        notify('载入 ' + asset.map + ' · ' + rate + ' fps' + (modes.get(asset.id) ? ' · 完美录像兼容模式' : ''))
         await capture(
           {
             source: asset.source,
+            serverPlayback: modes.get(asset.id),
             game: settings.gamePath,
             home: join(root, 'movie'),
             hlae: join(tools, 'hlae'),
@@ -211,13 +198,11 @@ export async function render(
             gpu,
             clips: clips.map((shot, i) => ({
               ...shot,
+              checkTravel:
+                shot.keys.length === 0 &&
+                expectsTravel(analysis.tracks[shot.id] ?? [], shot.start, shot.end, asset.rate),
               manual: group[i].clip.angle === 'custom',
-              display: resolveHud(
-                p.edit,
-                group[i].clip,
-                shot.keys.length > 0,
-                analysis.players[shot.id]?.hasCrosshair,
-              ),
+              display: resolveHud(p.edit, group[i].clip, shot.keys.length > 0, analysis.players[shot.id]?.hasCrosshair),
             })),
           },
           (m) => {
@@ -273,10 +258,7 @@ export async function render(
     for (const t of items) {
       if (resume.has(t.i)) continue
       notify('正在导出 ' + label(t))
-      const file = join(
-        output,
-        (raw ? 'POV-' : 'CAM-') + suffix + '-' + (t.i + 1) + '-R' + t.h.round + '.mp4',
-      )
+      const file = join(output, (raw ? 'POV-' : 'CAM-') + suffix + '-' + (t.i + 1) + '-R' + t.h.round + '.mp4')
       try {
         await compose(
           ff,

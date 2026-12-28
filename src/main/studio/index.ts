@@ -385,6 +385,7 @@ export class Studio {
     if (this.disposed || p.id !== this.project.id || p.revision !== this.project.revision)
       throw Error('项目已变化，请重新确认')
     const job: RecordingJob = {
+      captureVersion: 2,
       id: randomUUID(),
       project: p.id,
       kind,

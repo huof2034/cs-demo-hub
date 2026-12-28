@@ -90,7 +90,7 @@ export async function codex(
   })
   try {
     await rpc('initialize', {
-      clientInfo: { name: 'csdh_studio', title: 'CS Demo Hub Studio', version: '2.3.1' },
+      clientInfo: { name: 'csdh_studio', title: 'CS Demo Hub Studio', version: '2.3.2' },
     })
     post({ method: 'initialized' })
     const { account } = await rpc('account/read', { refreshToken: false })

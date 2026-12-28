@@ -176,6 +176,7 @@ export type AIProfile = {
   secret?: boolean
 }
 export type RecordingJob = {
+  captureVersion?: number
   created?: number
   revision?: number
   id: string

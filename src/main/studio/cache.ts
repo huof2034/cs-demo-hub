@@ -15,6 +15,7 @@ export function takeKeys(
   h: Highlight,
   ref: TimelineClip,
   rate: number,
+  serverPlayback = false,
 ) {
   const raw = job.kind === 'raw',
     [width, height] = presets[job.preset]
@@ -22,7 +23,11 @@ export function takeKeys(
     createHash('sha256')
       .update(
         JSON.stringify([
-          !job.created || ['pov', 'opponent'].includes(ref.angle) ? 'hud-v3' : 'camera-v4',
+          serverPlayback
+            ? 'server-pov-v1'
+            : !job.created || ['pov', 'opponent'].includes(ref.angle)
+              ? 'hud-v3'
+              : 'camera-v4',
           identity,
           raw,
           width,
@@ -57,9 +62,14 @@ export function projectKeys(p: EditProject, assets: DemoAsset[], available: Set<
         for (const kind of ['raw', 'film', 'angles'] as const) {
           const ref = kind === 'raw' ? { ...clip, angle: 'pov' as const, keys: [] } : clip
           const rate = kind === 'film' && clip.speed < 1 ? Math.max(120, fps) : fps
-          for (const created of ['pov', 'opponent'].includes(ref.angle) ? [1] : [1, 0])
-            for (const id of takeKeys({ kind, preset, created }, { ...p, edit }, a, h, ref, rate))
+          // Keep both old project takes and corrected recordings protected during storage cleanup.
+          const profiles = ['current', 'server']
+          if (!['pov', 'opponent'].includes(ref.angle)) profiles.push('legacy')
+          for (const profile of profiles) {
+            const created = profile === 'legacy' ? 0 : 1
+            for (const id of takeKeys({ kind, preset, created }, { ...p, edit }, a, h, ref, rate, profile === 'server'))
               if (available.has(id)) result.add(id)
+          }
         }
       }
     }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { readFile, writeFile, mkdir, link, copyFile, unlink } from 'node:fs/promises'
 import { once } from 'node:events'
+import { useServerPlayback } from './playback'
 
 export interface Capture {
   game: string
@@ -18,6 +19,7 @@ export interface Capture {
   fps: number
   gpu?: boolean
   author?: boolean
+  serverPlayback?: boolean
   clips: {
     slot: number
     id: string
@@ -25,6 +27,7 @@ export interface Capture {
     end: number
     keys: unknown[]
     manual?: boolean
+    checkTravel?: boolean
     display?: { visible: boolean; usePlayer: boolean }
   }[]
 }
@@ -51,6 +54,7 @@ export async function capture(opts: Capture, notify: (m: any) => void, signal: A
       rate,
       gpu: opts.gpu,
       author: opts.author,
+      serverPlayback: opts.serverPlayback ?? (await useServerPlayback({ source: opts.source, name: '' })),
     }
     if (/[";\r\n]/.test(opts.output + opts.home)) throw Error('录制目录包含不支持的字符')
     await mkdir(join(opts.home, 'cfg'), { recursive: true })

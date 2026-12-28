@@ -9,6 +9,7 @@
     try {while(buffer.length) await socket.out.send(buffer.shift())} finally {busy=false}
   }
   let step=0, i=0, last=-100, tries=0, frames=0, done=false, ended=false
+  let origin=null, travel=0, invalidTake=false
   function setDisplay(clip) {
     const hud=clip.display
     if (!hud || !hud.visible || job.author) {
@@ -47,7 +48,7 @@
     }
   }
   mirv.events.recordStart.on(name,e=>send({type:'record',i,dir:e.takeFolder}))
-  mirv.events.recordEnd.on(name,()=>{ended=true;send({type:'end',i})})
+  mirv.events.recordEnd.on(name,()=>{ended=true;if(!invalidTake&&!done)send({type:'end',i})})
   mirv.events.cViewRenderSetupView.on(name,e=>{
     if(done||!socket||!mirv.isPlayingDemo())return
     try {
@@ -65,6 +66,8 @@
         if(t<30)return
         send({type:'seek',i,t,w:e.width,h:e.height})
         step=1;frames=0;last=-100;tries=0
+        // Only this isolated movie process. Actual match movement comes from the server demo.
+        if(job.serverPlayback)mirv.exec("cl_demo_predict 0")
         mirv.exec("demo_gototick "+Math.max(1,clip.start-Math.ceil(job.rate*4))+";demo_resume")
         return
       }
@@ -102,13 +105,18 @@
         if(!tries)return stop('选手视角未锁定')
         if(t>clip.start+12)return stop('seek missed')
         send({type:'ready',i,t,slot:clip.slot})
-        step=3;ended=false;frames=0
+        step=3;ended=false;frames=0;origin=null;travel=0
         const dir=job.output+'/shot'+i
         if(i===0)mirv.exec('mirv_streams settings add ffmpeg hubFilm "-c:v '+(job.gpu?'h264_nvenc -preset p4 -b:v '+(job.fps>=120?'100M':'65M'):'libx264 -preset veryfast -crf 16')+' -pix_fmt yuv420p {QUOTE}{AFX_STREAM_PATH}/video.mp4{QUOTE}"')
         mirv.exec('mirv_streams record name "'+dir+'";mirv_streams record fps '+job.fps+';mirv_streams record startMovieWav 1;mirv_streams record screen enabled 1;mirv_streams settings edit afxDefault settings hubFilm;mirv_streams record start')
       }
       if(step===3){
         frames++
+        if(clip.checkTravel && t>=clip.start+job.rate*0.25 && t<=clip.end-job.rate*0.25){
+          const v=e.currentView
+          if(!origin)origin={x:v.x,y:v.y}
+          travel=Math.max(travel,Math.hypot(v.x-origin.x,v.y-origin.y))
+        }
         if(clip.keys.length>0){
           const keys=clip.keys
           let j=1;while(j<keys.length-1&&keys[j].tick<t)j++
@@ -122,6 +130,10 @@
           e.result=view
         }
         if(t>=clip.end){
+          if(clip.checkTravel&&origin&&travel<3){
+            invalidTake=true
+            return stop('第 '+(i+1)+' 段选手已移动，但第一视角停滞，请重新录制')
+          }
           step=4;frames=0;mirv.exec("mirv_streams record end")
         }
       }
