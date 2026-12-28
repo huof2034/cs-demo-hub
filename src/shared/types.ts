@@ -17,14 +17,19 @@ export interface DownloadTask {
   error?: string; createdAt: number; files: DemoFile[];
 }
 export interface DemoFile { id: string; taskId: string; matchId: number; name: string; path: string; map?: string; bytes: number; missing?: boolean; inProject?: boolean; kept?: boolean; createdAt?: number; favorite?: boolean }
-export interface Settings { libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[]; retentionDays?: number }
+export type BrowserKind = 'chrome' | 'edge'
+export type BrowserMode = 'native' | BrowserKind
+export type BrowserPaths = Partial<Record<BrowserKind, string>>
+export type HistoryKind = 'team' | 'event'
+export interface HistoryPage { matches: Match[]; hasMore: boolean }
+export interface Settings { autoRefresh?: boolean; browserMode?: BrowserMode; browserPaths?: BrowserPaths; libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[]; retentionDays?: number }
 export interface RefreshInfo { at?: number; complete: boolean; error?: string; count?: number }
 export interface UpdateState {
   status: 'idle' | 'disabled' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
   version?: string; percent?: number; transferred?: number; total?: number; message?: string; checkedAt?: number;
 }
 export interface AppState {
-  settings: Settings; recent: Match[]; events: EventInfo[]; downloads: DownloadTask[];
+  browsers: BrowserPaths; settings: Settings; recent: Match[]; events: EventInfo[]; downloads: DownloadTask[];
   refresh: RefreshInfo; busy: boolean; activity: string; verification: boolean; version: string; update: UpdateState;
 }
 export interface EventPage { events: EventInfo[]; hasMore: boolean }
@@ -35,6 +40,14 @@ export interface HubAPI {
   replyPrompt:(id:string,ok:boolean)=>void
   studio(command:string,value?:unknown):Promise<any>; dropped(files:File[]):Promise<any>;
   state(): Promise<AppState>; refresh(): Promise<AppState>;
+  setAutoRefresh(enabled:boolean): Promise<AppState>;
+  setBrowser(kind: BrowserKind): Promise<AppState>;
+  setBrowserMode(mode: BrowserMode): Promise<AppState>;
+  cachedMatches(kind: HistoryKind, query: string): Promise<Match[]>;
+  openResults(kind?: HistoryKind, id?: number): Promise<void>;
+  cancelVerification():Promise<void>;
+  historyMatches(kind: HistoryKind, id: number, page: number): Promise<HistoryPage>;
+  historyTargets(kind: HistoryKind, query: string): Promise<Team[]>;
   searchTeams(query: string): Promise<Team[]>; follow(team: Team, enabled: boolean): Promise<AppState>;
   events(kind: 'ongoing' | 'past', offset?: number, year?: number, month?: number): Promise<EventPage>;
   searchEvents(query: string): Promise<EventInfo[]>; event(id: number, force?: boolean): Promise<EventMatches>;

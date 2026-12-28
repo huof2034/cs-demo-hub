@@ -8,11 +8,22 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { hltvURL, isChallenge } from './parsers'
 import { chromeWindow } from './chrome-window'
 
-export function detectBrowser(): string {
-  return ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe'].find(existsSync) ?? ''
+import { browserKind, detectBrowser, profilePath } from './browsers'
+export { detectBrowser } from './browsers'
+export interface DownloadResolution { url: string; headers: Record<string, string> }
+/** The surface HLTV, player search and downloads need. Both the native Electron
+ * window and the legacy Chrome/Edge source implement it. */
+export interface HLTVBrowser {
+  readonly verifying: boolean
+  read(url: string, label?: string): Promise<string>
+  fetchText(url: string, label?: string): Promise<string>
+  resolveDownload(url: string, referer: string): Promise<DownloadResolution>
+  show(): Promise<void>
+  cancelVerification(): Promise<void>
+  close(): Promise<void>
 }
-
 let cachedVersion = ''
+
 /**
  * 读取本机 Chrome 版本，用来拼出普通窗口的 User-Agent。
  * 读取文件版本而不执行 chrome.exe，避免 Windows 上 --version 额外打开普通 Chrome。
@@ -50,32 +61,52 @@ export class BrowserSource {
   browser?: Browser; context?: BrowserContext; page?: Page
   private child?: ChildProcess; private tail: Promise<unknown> = Promise.resolve(); private last = 0; private closed = false
   private fastLast = 0
+  private generation = 0
   private visibility: 'hidden' | 'visible' | 'unknown' = 'unknown'
   /** headless：静默取数；window：可见窗口，只在确实需要人工验证时切换过去。 */
   private mode: 'headless' | 'window' = 'headless'
   verifying = false
-  constructor(private profile: string, private executable: () => string, private status: (text: string, verifying: boolean) => void) {}
+  private get profile(): string { return profilePath(this.baseProfile, this.executable() || detectBrowser()) }
+  constructor(private baseProfile: string, private executable: () => string, private status: (text: string, verifying: boolean) => void) {}
+  changeBrowser(commit: () => void): Promise<void> {
+    const next = this.tail.catch(() => {}).then(async () => {
+      if (this.closed) throw new Error('软件正在退出')
+      if (this.child) await this.stopChrome()
+      if (this.closed) throw new Error('软件正在退出')
+      this.verifying = false
+      this.mode = 'headless'
+      commit()
+      this.status('', false)
+    })
+    this.tail = next
+    return next
+  }
   async start(): Promise<void> {
-    if (this.browser?.isConnected() && this.page && !this.page.isClosed()) return
     if (this.closed) throw new Error('软件正在退出')
+    if (this.browser?.isConnected() && this.page && !this.page.isClosed()) return
+    if (this.child) await this.stopChrome()
     const exe = this.executable() || detectBrowser()
-    if (!exe || !existsSync(exe)) throw new Error('未找到 Chrome，请安装 Chrome 或在设置中指定路径')
+    if (!browserKind(exe) || !existsSync(exe)) throw new Error('未找到可用浏览器，请在设置中选择 Chrome 或 Microsoft Edge')
     await mkdir(this.profile, { recursive: true })
     await rm(join(this.profile, 'connection.json'), { force: true })
     const port = await allocateDebugPort()
+    // Keep Edge in a single desktop session across navigation and user verification.
+    if (browserKind(exe) === 'edge') this.mode = 'window'
     const headless = this.mode === 'headless'
-    this.child = spawn(exe, chromeArguments(this.profile, port, { headless, userAgent: browserUserAgent(exe) }), { windowsHide: true, stdio: 'ignore' })
+    if (this.closed) throw new Error('软件正在退出')
+    this.child = spawn(exe, chromeArguments(this.profile, port, { headless, userAgent: browserKind(exe) === 'chrome' ? browserUserAgent(exe) : undefined }), { windowsHide: true, stdio: 'ignore' })
     let spawnError: Error | undefined; this.child.once('error', e => { spawnError = e })
     let ready = false
     for (let i = 0; i < 100; i++) {
       if (spawnError) throw spawnError
-      if (this.closed) { this.child.kill(); throw new Error('软件正在退出') }
-      if (this.child.exitCode !== null) throw new Error('Chrome 已退出，请关闭软件专用的旧窗口后重试')
+      if (this.closed) { this.child?.kill(); throw new Error('软件正在退出') }
+      if (this.child.exitCode !== null) throw new Error('专用浏览器已退出，请关闭软件专用的旧窗口后重试')
       try { const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) }); if (response.ok) { ready = true; break } } catch {}
       await delay(200)
     }
     if (!ready) { this.child.kill(); throw new Error('浏览器启动超时，请关闭软件专用的浏览器窗口后重试') }
     await writeFile(join(this.profile, 'connection.json'), JSON.stringify({ port, pid: this.child.pid }))
+    if (this.closed) throw new Error('软件正在退出')
     this.browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
     this.context = this.browser.contexts()[0]
     this.page = this.context.pages()[0] ?? await this.context.newPage()
@@ -90,8 +121,12 @@ export class BrowserSource {
     this.browser = undefined; this.context = undefined; this.page = undefined
     this.visibility = 'unknown'
     await rm(join(this.profile, 'connection.json'), { force: true }).catch(() => {})
-    if (child && child.exitCode === null) await new Promise<void>(resolve => { const done = () => resolve(); child.once('exit', done); setTimeout(done, 8_000) })
-    this.child?.unref(); this.child = undefined
+    if (child && child.exitCode === null && child.signalCode === null) await new Promise<void>(resolve => {
+      const done = () => { clearTimeout(timer); child.off('exit', done); resolve() }
+      const timer = setTimeout(done, 8_000)
+      child.once('exit', done)
+    })
+    child?.unref(); if (this.child === child) this.child = undefined
     await delay(500)
   }
   /** 无头模式无法通过校验时，切到可见窗口让用户完成一次验证。 */
@@ -106,10 +141,11 @@ export class BrowserSource {
     if (this.mode !== 'window' || this.visibility === 'hidden' || !this.child?.pid || !this.page || this.page.isClosed()) return
     for (let attempt = 0; attempt < 3; attempt++) {
       const state = await chromeWindow(this.child.pid, 'hide')
+      if (this.closed || !this.page || this.page.isClosed()) return
       if (state.matched && !state.visible) { this.visibility = 'hidden'; return }
       await delay(150)
     }
-    throw new Error('专用 Chrome 窗口未能隐藏，请重试；已有比赛缓存仍保留')
+    throw new Error('专用浏览器窗口未能隐藏，请重试；已有比赛缓存仍保留')
   }
   /** 仅在需要人工验证时把窗口移到屏幕内并置前；无头模式会先切换成可见窗口。 */
   private async reveal(): Promise<void> {
@@ -127,17 +163,36 @@ export class BrowserSource {
     await this.page!.bringToFront()
   }
   async show(): Promise<void> { await this.reveal() }
+  async cancelVerification(): Promise<void> {
+    if (!this.verifying) return
+    this.generation++
+    await this.page?.close().catch(() => {})
+    this.verifying = false
+    this.status('', false)
+  }
+  private async finishRequest() {
+    if (this.closed) return
+    if (this.page?.isClosed()) {
+      if (this.verifying) this.generation++
+      this.verifying = false
+    }
+    try {
+      if (!this.verifying) await this.conceal()
+    } finally {
+      this.status(this.verifying ? 'HLTV 验证尚未完成，请完成验证后重试' : '', this.verifying)
+    }
+  }
   run<T>(label: string, work: () => Promise<T>): Promise<T> {
+    const generation = this.generation
     const next = this.tail.catch(() => {}).then(async () => {
+      if (generation !== this.generation) throw new Error('已取消本次 HLTV 请求')
       if (this.closed) throw new Error('软件正在退出')
       await this.start()
       await delay(Math.max(0, 3000 - (Date.now() - this.last)))
       this.status(label, false)
       try { return await work() } finally {
         this.last = Date.now()
-        if (this.page?.isClosed()) this.verifying = false
-        if (!this.verifying) await this.conceal()
-        this.status(this.verifying ? 'HLTV 验证尚未完成，请完成验证后重试' : '', this.verifying)
+        await this.finishRequest()
       }
     })
     this.tail = next
@@ -152,18 +207,22 @@ export class BrowserSource {
    * 不要在这里刷新页面：校验通常 5～10 秒内自己完成，重新导航会把进度清零，反而逼出验证窗口。
    */
   private async waitSilently(limit: number): Promise<string> {
+    const page = this.page!
     const deadline = Date.now() + limit
-    let html = await this.page!.content().catch(() => '')
+    let html = await page.content().catch(() => '')
     while (Date.now() < deadline && !this.closed) {
       await delay(700)
-      html = await this.page!.content().catch(() => '')
+      if (page.isClosed() || this.closed) throw new Error('HLTV 浏览器已关闭')
+      html = await page.content().catch(() => '')
       if (html && !isChallenge(html)) return html
     }
     return html
   }
   private async navigate(url: string): Promise<string> {
+    if (this.closed || !this.page || this.page.isClosed()) throw new Error('HLTV 浏览器已关闭')
     let response = await this.goto(url)
-    let html = await this.page!.content()
+    if (this.closed || !this.page || this.page.isClosed()) throw new Error('HLTV 浏览器已关闭')
+    let html = await this.page.content()
     if (isChallenge(html)) {
       this.status('正在通过 HLTV 网站校验…', false)
       html = await this.waitSilently(this.mode === 'headless' ? 30_000 : 8_000)
@@ -175,15 +234,18 @@ export class BrowserSource {
       html = await this.waitSilently(8_000)
     }
     if (isChallenge(html)) {
-      this.verifying = true; this.status('HLTV 需要网站验证，请在浏览器窗口中完成；关闭窗口可取消', true)
+      this.verifying = true
       await this.reveal()
+      this.status('HLTV 需要网站验证，请在浏览器窗口中完成，关闭窗口可取消', true)
+      const page = this.page!
       const deadline = Date.now() + 180_000
       while (Date.now() < deadline && !this.closed) {
-        if (this.page!.isClosed()) throw new Error('网站验证已取消，可点击刷新重试')
+        if (page.isClosed() || !this.verifying) throw new Error('网站验证已取消，可点击刷新重试')
         await delay(1000)
-        html = await this.page!.content().catch(() => '')
+        html = await page.content().catch(() => '')
         if (html && !isChallenge(html)) break
       }
+      if (this.closed || page.isClosed() || !this.verifying) throw new Error('网站验证已取消，可点击刷新重试')
       if (!html || isChallenge(html)) throw new Error('网站验证未完成，请稍后重试；已有缓存仍可查看')
     }
     // Challenge redirects can briefly expose a blank, non-challenge document.
@@ -216,7 +278,9 @@ export class BrowserSource {
   fetchText(url: string, label = '正在查询 HLTV…'): Promise<string> {
     // Share the browser-operation queue with navigation so a search cannot hide an
     // active verification window or race a switch from headless to windowed Chrome.
+    const generation = this.generation
     const next = this.tail.catch(() => {}).then(async () => {
+      if (generation !== this.generation) throw new Error('已取消本次 HLTV 请求')
       if (this.closed) throw new Error('软件正在退出')
       await this.start()
       await delay(Math.max(0, 120 - (Date.now() - this.fastLast)))
@@ -226,25 +290,24 @@ export class BrowserSource {
         if (!/^https:\/\/www\.hltv\.org\//.test(page.url())) await page.goto(hltvURL('/'), { waitUntil: 'domcontentloaded' })
         const result = await page.evaluate(async (target: string) => {
           try {
-            const response = await fetch(target, { credentials: 'include', cache: 'no-store', headers: { accept: 'application/json, text/plain, */*' } })
+            const response = await fetch(target, { signal: AbortSignal.timeout(25000), credentials: 'include', cache: 'no-store', headers: { accept: 'application/json, text/plain, */*' } })
             return { status: response.status, text: await response.text() }
           } catch (error) { return { status: -1, text: String(error) } }
         }, hltvURL(url))
-        if (isChallenge(result.text)) return await this.navigate(url)
+        if (isChallenge(result.text) || (result.status === 403 && isChallenge(await page.content()))) return await this.navigate(url)
         if (result.status === 403 || result.status === 429) throw new Error(`HLTV 返回 ${result.status}，请求过快或需要网站验证，请稍后重试`)
+        if (result.status === -1) throw new Error('HLTV 连接中断或超时，请检查网络后重试')
         if (result.status < 200 || result.status >= 300) throw new Error(`HLTV 返回 ${result.status}，请稍后重试`)
         return result.text
       } finally {
         this.fastLast = Date.now()
-        if (this.page?.isClosed()) this.verifying = false
-        if (!this.verifying) await this.conceal()
-        this.status(this.verifying ? 'HLTV 验证尚未完成，请完成验证后重试' : '', this.verifying)
+        await this.finishRequest()
       }
     })
     this.tail = next
     return next as Promise<string>
   }
-  async resolveDownload(url: string, referer: string): Promise<{ url: string; headers: Record<string, string> }> {
+  async resolveDownload(url: string, referer: string): Promise<DownloadResolution> {
     return this.run('正在解析 Demo 下载地址…', async () => {
       let finalURL = url
       if (new URL(url).hostname === 'www.hltv.org') {

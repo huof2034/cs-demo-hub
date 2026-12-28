@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { Store } from './db'
-import { BrowserSource } from './browser'
+import type { HLTVBrowser } from './browser'
 import { extractDemos, freeBytes, isWithin } from './archive'
 import { safeName } from './parsers'
 import { MIN_SEGMENTED_BYTES, downloadConnections, splitSegments, validSegments } from './segments'
@@ -24,7 +24,7 @@ interface Probe { ranged: boolean; total: number; etag?: string; modified?: stri
 
 export class Downloads {
   private active?: string; private controller?: AbortController; private closing = false
-  constructor(private db: Store, private browser: BrowserSource, private changed: () => void) {
+  constructor(private db: Store, private browser: HLTVBrowser, private changed: () => void) {
     for (const task of db.tasks) if (['downloading', 'extracting', 'queued'].includes(task.state)) { task.state = 'paused'; task.speed = 0; task.error = '上次退出时任务已暂停，点击继续恢复'; this.save(task) }
   }
   private save(t: DownloadTask): void { this.db.put('task', t.id, t); this.changed() }

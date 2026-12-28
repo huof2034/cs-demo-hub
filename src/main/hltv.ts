@@ -1,11 +1,11 @@
-import { BrowserSource } from './browser'
+import type { HLTVBrowser } from './browser'
 import { Store } from './db'
 import { BASE, parseEvent, parseEvents, parseMatch, parseResults, parseSearch, recentRange, validResultsPage } from './parsers'
-import type { EventInfo, EventMatches, EventPage, Match, Team } from '../shared/types'
+import type { EventInfo, EventMatches, EventPage, HistoryKind, HistoryPage, Match, Team } from '../shared/types'
 
 export class HLTV {
   private refreshing?: Promise<void>
-  constructor(private db: Store, public browser: BrowserSource, private changed: () => void) {}
+  constructor(private db: Store, public browser: HLTVBrowser, private changed: () => void) {}
   private async results(params: URLSearchParams, each: (m: Match) => void, eventId?: number, followId?: number): Promise<number[]> {
     const ids = new Set<number>(); let previous = ''
     for (let offset = 0; ; offset += 100) {
@@ -46,6 +46,28 @@ export class HLTV {
     const m = this.db.saveMatch(parseMatch(html, old)); this.changed(); return m
   }
   private searchCache = new Map<string, { at: number; value: Team[] | EventInfo[] }>()
+  clearSearchCache(): void { this.searchCache.clear() }
+
+  async historyTargets(kind: HistoryKind, query: string): Promise<Team[]> {
+    if (kind === 'team') return this.searchTeams(query)
+    if (kind !== 'event') throw new Error('请选择战队或赛事')
+    // History only needs the ID. Avoid fetching every event page just to populate the picker.
+    const json = await this.browser.fetchText(`${BASE}/search?term=${encodeURIComponent(query.trim())}`, '正在搜索赛事…')
+    return parseSearch(json, 'events')
+  }
+
+  async historyMatches(kind: HistoryKind, id: number, page: number): Promise<HistoryPage> {
+    if ((kind !== 'team' && kind !== 'event') || !Number.isSafeInteger(id) || id < 1 ||
+        !Number.isSafeInteger(page) || page < 1 || page > 10000) throw new Error('比赛搜索条件无效')
+    const params = new URLSearchParams({ [kind]: String(id), gameType: 'CS2', offset: String((page - 1) * 100) })
+    const html = await this.browser.read(`${BASE}/results?${params}`, `正在读取历史比赛，第 ${page} 页…`)
+    if (!validResultsPage(html)) throw new Error('无法识别 HLTV 比赛列表，请稍后重试')
+    const rows = parseResults(html, kind === 'event' ? id : undefined, kind === 'team' ? id : undefined)
+    if (!rows.length && /class=["'][^"']*\bresult-con\b/.test(html)) throw new Error('比赛数据格式有变化，暂时无法读取')
+    const matches = rows.map(row => this.db.saveMatch(row)).sort((a,b) => b.date - a.date)
+    this.changed()
+    return { matches, hasMore: rows.length >= 100 }
+  }
   private searchKey(kind: 'teams' | 'events', query: string): string { return `${kind}:${query.trim().toLowerCase()}` }
   private cached<T>(key: string): T | undefined { const hit = this.searchCache.get(key); return hit && Date.now() - hit.at < 10 * 60_000 ? hit.value as T : undefined }
   /**

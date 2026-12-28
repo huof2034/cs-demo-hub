@@ -1,6 +1,6 @@
 import { quarter, steamID, type Pro } from '../shared/players'
 import { BASE, parseResults, validResultsPage } from './parsers'
-import type { BrowserSource } from './browser'
+import type { HLTVBrowser } from './browser'
 import type { Match } from '../shared/types'
 export function profiles(json: string): Pro[] {
   const parsed = JSON.parse(json),
@@ -27,7 +27,7 @@ export function profiles(json: string): Pro[] {
   }
   return [...result.values()]
 }
-export async function searchPros(browser: Pick<BrowserSource, 'fetchText'>, query: string) {
+export async function searchPros(browser: Pick<HLTVBrowser, 'fetchText'>, query: string) {
   const q = query.trim()
   if (!q || q.length > 48 || steamID(q) || /[/\\:]|\d{14}/.test(q))
     throw Error('请用比赛昵称查找 HLTV 档案，SteamID 仅用于本地核验')
@@ -38,7 +38,7 @@ export async function searchPros(browser: Pick<BrowserSource, 'fetchText'>, quer
     throw Error('HLTV 选手搜索暂不可用，请检查网站验证或稍后重试')
   }
 }
-export async function playerHistory(browser: Pick<BrowserSource, 'read'>, id: number, now = Date.now()) {
+export async function playerHistory(browser: Pick<HLTVBrowser, 'read'>, id: number, now = Date.now()) {
   if (!Number.isSafeInteger(id) || id < 1) throw Error('无效的 HLTV 选手编号')
   const range = quarter(now),
     seen = new Set<string>(),

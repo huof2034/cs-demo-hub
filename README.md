@@ -17,6 +17,17 @@
 
 </details>
 
+## 2.3.1 更新
+
+本次更新恢复 HLTV 正常联网读取，并包含 2.3.0 的浏览器切换、历史搜索、缓存和界面改进。
+
+- HLTV 默认使用软件内置 Chromium 和独立持久会话，不需要安装浏览器扩展。读取在隐藏窗口进行；只有网站要求验证时才显示软件验证窗口，验证完成后自动从屏幕和任务栏隐藏并继续读取。
+- 修复验证成功后窗口不自动隐藏的问题：正常比赛页残留的 Cloudflare 平台标记不再被误判为“仍在验证”。验证窗口的关闭、取消和失败后重试仍可用。
+- 隐藏的 HLTV 窗口会拦截第三方广告、追踪和媒体资源，仅放行 HLTV 与 Cloudflare 验证所需资源，刷新速度和读取稳定性提升。
+- Google Chrome / Microsoft Edge 的专用会话方式保留为备用，浏览器切换、本机路径检测和重启记忆不变。
+- 保留 2.3.0 的按战队/赛事搜索历史比赛、本地比赛缓存、历史比赛分页、取消验证、自动刷新开关、高光工坊异常提示和小窗口布局优化。
+- 网站验证仍由 Cloudflare 决定。验证窗口出现后请只完成验证，不要跳转或关闭窗口；会话凭据有效期内会复用，网站再次要求时再显示。若仍无法完成，可取消验证、切换访问方式或关闭自动刷新；已有缓存仍可查看。
+
 ## 2.2.1 更新
 
 - 生成剪映草稿前可预览名称。Hub 会处理不兼容的字符，遇到同名草稿会自动加编号。
@@ -64,16 +75,16 @@
 
 ## 安装
 
-需要 Windows 10/11 x64、Google Chrome、Steam 和已安装的 Counter-Strike 2。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 和 FFmpeg 会在首次使用时按固定来源和 SHA-256 下载。当前安装包未做代码签名。
+需要 Windows 10/11 x64、Steam 和已安装的 Counter-Strike 2。HLTV 默认使用软件内置 Chromium，不需要安装浏览器扩展；Google Chrome / Microsoft Edge 仅作为可选的备用访问方式。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 和 FFmpeg 会在首次使用时按固定来源和 SHA-256 下载。当前安装包未做代码签名。
 
-从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.2.1-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
+从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.3.1-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
 
 **1.1.0 及以上版本可以在软件内检查并安装正式版更新。** 1.0.3 及以前版本没有自动更新模块，需要手动安装一次新版。覆盖安装会保留设置、下载记录、Demo 文件和高光工坊数据。推荐继续使用原安装位置。
 
 ## 使用
 
-1. 首次打开自动检测 Chrome、Steam、CS2。路径未找到时在设置中选择。
-2. 读取 HLTV 默认在后台进行。需要人工验证时显示专用 Chrome，确认实际比赛内容加载后从屏幕和任务栏隐藏；验证后的普通 Chrome 保持同一进程和会话，继续取数。会话凭据在网站认可的有效期内复用，过期或网站再次要求验证时重新显示窗口。软件使用独立浏览资料。
+1. 首次打开自动检测 Chrome、Edge、Steam、CS2。默认使用软件内置浏览器；路径未找到或在设置中切换备用方式时再选择本机浏览器路径。
+2. 读取 HLTV 默认在隐藏的软件自带浏览器中进行。只有网站要求人工验证时才显示验证窗口；确认实际比赛内容加载后自动从屏幕和任务栏隐藏，并保留当前会话。会话凭据在网站认可的有效期内复用，过期或网站再次要求验证时重新显示窗口。软件使用独立浏览资料。
 3. 在侧栏管理支持的队伍；从首页或赛事页打开比赛详情，确认 Demo 是否可下载。战队与赛事搜索支持输入部分字母的本地联想，选中即可直接关注或打开赛事。
 4. 首次下载选择保存目录。整场压缩包下载后自动解压，地图文件进入本地 Demo 库。
 5. CS2 未运行时点击地图的“播放”。软件使用 `-insecure -novid +playdemo` 启动回放；**看完请退出并正常重启 CS2，再进行匹配**。本地库支持勾选多个 Demo 后一起删除，也可以收藏常用回放。
@@ -99,7 +110,7 @@
 
 - 设置、关注、缓存、下载任务、高光工坊项目/服务/历史任务：`%APPDATA%\CS Demo Hub\hub.sqlite`。
 - 错误日志：`%APPDATA%\CS Demo Hub\logs\app.log`。
-- HLTV 浏览器会话：`%APPDATA%\CS Demo Hub\hltv-browser`。
+- HLTV 内置浏览器会话：`%APPDATA%\CS Demo Hub\Partitions\hltv`。旧版 Chrome/Edge 专用资料仍保留在 `%APPDATA%\CS Demo Hub\hltv-browser`，仅在切换备用访问方式时使用。
 - 工坊托管的素材副本、录制缓存、解析器分析缓存和 HLAE/FFmpeg 组件：默认在 `%LOCALAPPDATA%\CSDH-Studio`；托管的素材和录制缓存可在「存储管理」迁移。交给剪映的媒体副本和裁剪计划保存在工坊数据目录的 `Editor` 子目录。
 - 工坊导出默认在系统视频目录下的 `CS Demo Hub`，可在工坊中指定。
 - Demo 位于所选目录的 `matches` 子目录。默认保留 15 天（设置中可改为 7–365 天或关闭自动清理）；过期且未收藏的 Demo 会在启动时、每 6 小时以及修改保留期后清理，并写入应用日志。收藏的 Demo 永久保存，也可在本地库多选删除。更改保存目录仅影响新任务。
@@ -139,7 +150,9 @@ npm test                 # 解析、存储、路径、分段、更新状态、�
 npm run test:downloads   # 本地 HTTP 下载与续传、完整性、安全解压
 npm run smoke
 npm run test:visual      # 隔离数据下检查窗口与页面
-npm run test:browser     # 专用 Chrome 的显示、彻底隐藏与会话保留
+npm run test:browser     # Chrome 窗口显隐、查询和下载链接测试（本地测试数据）
+npm run test:browser -- --edge   # 使用 Edge 执行相同测试
+node scripts/history-check.cjs   # 两款浏览器均已安装时，检查切换、重启、历史搜索和小窗口布局
 npm run test:studio      # 隔离数据下检查高光工坊界面与 MCP
 npm run dist             # 生成 NSIS 安装包、blockmap、latest.yml，不发布
 npm run test:packaged

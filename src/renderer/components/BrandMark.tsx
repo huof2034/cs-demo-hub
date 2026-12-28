@@ -6,6 +6,6 @@ export function BrandMark({ size = 32 }: { size?: number }) {
   </svg>
 }
 
-export function TitleBar() {
-  return <div className="window-titlebar"><div className="window-titlebar-content"><BrandMark size={21} /><span>CS Demo Hub</span><span className="window-titlebar-caption">2.2　/　高光工坊</span></div></div>
+export function TitleBar({ version }: { version: string }) {
+  return <div className="window-titlebar"><div className="window-titlebar-content"><BrandMark size={21} /><span>CS Demo Hub</span><span className="window-titlebar-caption">v{version}</span></div></div>
 }

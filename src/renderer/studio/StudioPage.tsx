@@ -53,6 +53,7 @@ export function StudioPage({
   notify: (s: string) => void
   navigate: (s: string) => void
 }) {
+  const [loadError, setLoadError] = useState('')
   const [state, setState] = useState<StudioState>(),
     [tab, go] = useState(editing ? 2 : 0),
     [all, setAll] = useState(false),
@@ -83,6 +84,7 @@ export function StudioPage({
   const rev = useRef(-1)
   function update(data: any) {
     if (data?.projects && data.revision >= rev.current) {
+      setLoadError('')
       rev.current = data.revision
       setState(data)
     }
@@ -90,18 +92,37 @@ export function StudioPage({
   async function act(command: string, value?: any) {
     try {
       const data = await window.hub.studio(command, value)
+      if (command === 'state') setLoadError('')
       update(data)
       return data
     } catch (e) {
-      notify((e as Error).message)
+      if (command === 'state')
+        setLoadError((e as Error).message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''))
+      else notify((e as Error).message)
     }
   }
   useEffect(() => {
-    void act('state')
-    const t = setInterval(() => void act('state', rev.current), 1200)
-    return () => clearInterval(t)
+    let stopped = false
+    let timer: number
+    async function refresh() {
+      if (!document.hidden) await act('state', rev.current)
+      if (!stopped) timer = window.setTimeout(refresh, 1200)
+    }
+    void refresh()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
   }, [])
-  if (!state) return <div>正在打开工坊…</div>
+  const warning = loadError && (
+    <div className="notice error" role="alert">
+      <span>工坊同步失败 · {loadError}</span>
+      <button className="button" onClick={() => void act('state')}>
+        重试
+      </button>
+    </div>
+  )
+  if (!state) return warning || <div role="status">正在打开工坊…</div>
   const s = state,
     p = s.projects.find((x) => x.id === s.active)!,
     e = p.edit
@@ -229,7 +250,7 @@ export function StudioPage({
   }
   const exporters = (
     <fieldset className="hsrow exportSet" disabled={!e.clips.length}>
-      <select value={preset} onChange={(e) => quality(e.target.value)}>
+      <select aria-label="导出画质" value={preset} onChange={(e) => quality(e.target.value)}>
         {Object.keys(presets).map((x) => (
           <option key={x}>{x}</option>
         ))}
@@ -249,21 +270,16 @@ export function StudioPage({
       </button>
     </fieldset>
   )
-  const editorJobs = s.jobs.filter(
-    (job) => job.status === '完成' && job.files.some((file) => /\.mp4$/i.test(file)),
-  )
+  const editorJobs = s.jobs.filter((job) => job.status === '完成' && job.files.some((file) => /\.mp4$/i.test(file)))
   const preferredSource = editorJobs.find((job) => job.project === p.id)?.id || editorJobs[0]?.id || 'local'
   const editorSourceValue =
-    editorSource === 'local' || editorJobs.some((job) => job.id === editorSource)
-      ? editorSource
-      : preferredSource
+    editorSource === 'local' || editorJobs.some((job) => job.id === editorSource) ? editorSource : preferredSource
   const editorJob = editorJobs.find((job) => job.id === editorSourceValue)
   const editorProjectName = editorJob
     ? s.projects.find((item) => item.id === editorJob.project)?.name || p.name
     : p.name
-  const editorPlaceholder = editorTarget === 'jianying'
-    ? draftName(editorProjectName)
-    : (editorProjectName + ' · 达芬奇').slice(0, 80)
+  const editorPlaceholder =
+    editorTarget === 'jianying' ? draftName(editorProjectName) : (editorProjectName + ' · 达芬奇').slice(0, 80)
   async function writeEditor() {
     const data = await act('editor', {
       target: editorTarget,
@@ -290,6 +306,7 @@ export function StudioPage({
             .catch((x) => notify(x.message))
       }}
     >
+      {warning}
       {providers ? (
         <Services profiles={s.profiles} act={act} />
       ) : (
@@ -326,6 +343,7 @@ export function StudioPage({
           </div>
           <div className="hsrow hsbar">
             <select
+              aria-label="当前剪辑项目"
               value={s.active}
               onChange={(ev) => {
                 play('')
@@ -381,9 +399,13 @@ export function StudioPage({
                 <input placeholder="新项目名称" value={title} onChange={(ev) => name(ev.target.value)} />
                 <button
                   onClick={() => {
-                    void act('new', title)
-                    name('')
-                    play('')
+                    void act('new', title).then((result) => {
+                      if (result) {
+                        name('')
+                        play('')
+                        focus(0)
+                      }
+                    })
                   }}
                 >
                   <Plus />
@@ -391,9 +413,13 @@ export function StudioPage({
                 </button>
                 <button
                   onClick={() => {
-                    void act('branch', title)
-                    name('')
-                    play('')
+                    void act('branch', title).then((result) => {
+                      if (result) {
+                        name('')
+                        play('')
+                        focus(0)
+                      }
+                    })
                   }}
                 >
                   复制当前版本
@@ -407,14 +433,15 @@ export function StudioPage({
                       <strong>拖入比赛录像或压缩包</strong>
                       <p>本机分析 · 支持 DEM、ZST、GZ、BZ2、ZIP、RAR、7Z</p>
                     </div>
-                    <span className="spacer" />
-                    <button onClick={() => void act('import', { type: 'folder' })}>
-                      <FolderOpen />
-                      文件夹
-                    </button>
-                    <button className="primary" onClick={() => void act('import', { type: 'files' })}>
-                      选择录像
-                    </button>
+                    <div className="sourceActions">
+                      <button onClick={() => void act('import', { type: 'folder' })}>
+                        <FolderOpen />
+                        文件夹
+                      </button>
+                      <button className="primary" onClick={() => void act('import', { type: 'files' })}>
+                        选择录像
+                      </button>
+                    </div>
                   </div>
                   <div className="hsrow">
                     <h3>已分析的录像</h3>
@@ -426,6 +453,13 @@ export function StudioPage({
                     <span className="spacer" />
                     <button onClick={() => navigate('players')}>按选手 ID 找比赛</button>{' '}
                   </div>
+                  {!(onlySelected ? assets : s.assets).length && (
+                    <div className="studio-empty">
+                      {onlySelected
+                        ? '当前项目还没有选中录像，点击「显示全部」查看所有素材。'
+                        : '导入后会在本机分析选手和击杀。选择录像和选手，即可查看推荐高光。'}
+                    </div>
+                  )}
                   {[...(onlySelected ? assets : s.assets)]
                     .sort((x, y) => (y.date || y.fileTime || 0) - (x.date || x.fileTime || 0))
                     .map((a) => (
@@ -510,9 +544,7 @@ export function StudioPage({
                             {x.name}
                           </button>
                           <span className="spacer" />
-                          <small>
-                            {highlights.filter((h) => h.player === x.id && h.score >= 70).length} 精选
-                          </small>
+                          <small>{highlights.filter((h) => h.player === x.id && h.score >= 70).length} 精选</small>
                           <button onClick={() => void act('account', x.id)} title="设为我的选手">
                             <Star fill={s.accounts.includes(x.id) ? '#eba263' : 'none'} />
                           </button>
@@ -562,11 +594,7 @@ export function StudioPage({
                 <button disabled={!suggested.length} onClick={() => void applySuggested(false)}>
                   采用并精剪
                 </button>
-                <button
-                  className="primary"
-                  disabled={!suggested.length}
-                  onClick={() => void applySuggested(true)}
-                >
+                <button className="primary" disabled={!suggested.length} onClick={() => void applySuggested(true)}>
                   一键出片 · {preset}
                 </button>
               </div>
@@ -602,11 +630,7 @@ export function StudioPage({
               </div>
               <div className="hsrow hsbar">
                 <h3>{picks.length} 段候选</h3>
-                <input
-                  placeholder="武器 / 标签 / 回合"
-                  value={filter}
-                  onChange={(ev) => setFilter(ev.target.value)}
-                />
+                <input placeholder="武器 / 标签 / 回合" value={filter} onChange={(ev) => setFilter(ev.target.value)} />
                 <button onClick={() => setAll(!all)}>{all ? '只看精选' : '全部击杀'}</button>
                 <span className="spacer" />
                 目标{' '}
@@ -693,9 +717,7 @@ export function StudioPage({
                       </>
                     )}
                     <span className="spacer" />
-                    <button onClick={() => void change({ clips: styled(style, pool, s.assets, p) })}>
-                      重新编排
-                    </button>
+                    <button onClick={() => void change({ clips: styled(style, pool, s.assets, p) })}>重新编排</button>
                     {latest && (
                       <button disabled={!clip} onClick={() => void create('preview')}>
                         更新样片
@@ -881,8 +903,7 @@ export function StudioPage({
                         </select>
                         <button onClick={() => void act('author', { index: selected })}>在 CS2 摆机位</button>
                         <p>
-                          F5 标记 · F6 播放 · F7 自由镜头 · F8
-                          保存退出。自动运镜检查地图静态碰撞，可能回退到主视角。
+                          F5 标记 · F6 播放 · F7 自由镜头 · F8 保存退出。自动运镜检查地图静态碰撞，可能回退到主视角。
                         </p>
                         {clip.keys.map((k, i) => (
                           <details key={i}>
@@ -958,8 +979,7 @@ export function StudioPage({
                         </label>
                         <small>
                           {(clip.hud ??
-                          (e.hud === 'show' ||
-                            (e.hud !== 'hide' && ['pov', 'opponent'].includes(clip.angle))))
+                          (e.hud === 'show' || (e.hud !== 'hide' && ['pov', 'opponent'].includes(clip.angle))))
                             ? '原生界面 · 击杀栏 · ' +
                               (e.crosshair === 'green'
                                 ? '绿色准星'
@@ -1019,16 +1039,10 @@ export function StudioPage({
                         </label>
                         <label>
                           轻度调色
-                          <input
-                            type="checkbox"
-                            checked={e.grade}
-                            onChange={() => void change({ grade: !e.grade })}
-                          />
+                          <input type="checkbox" checked={e.grade} onChange={() => void change({ grade: !e.grade })} />
                         </label>
                         <button
-                          disabled={
-                            clip.angle === 'custom' || h.last <= clip.start + 64 || h.last >= clip.end
-                          }
+                          disabled={clip.angle === 'custom' || h.last <= clip.start + 64 || h.last >= clip.end}
                           onClick={() => {
                             const list = e.clips.slice(),
                               cut = Math.max(clip.start + 16, h.last - Math.round(asset(h.asset).rate * 0.85))
@@ -1057,9 +1071,7 @@ export function StudioPage({
                           <Scissors />
                           从中间切分
                         </button>
-                        <button
-                          onClick={() => void change({ clips: e.clips.filter((_, i) => i !== selected) })}
-                        >
+                        <button onClick={() => void change({ clips: e.clips.filter((_, i) => i !== selected) })}>
                           <Trash2 />
                           移除
                         </button>
@@ -1167,11 +1179,7 @@ export function StudioPage({
                   <strong>
                     {p.name}　·　{clock(total)}
                   </strong>
-                  <p>
-                    {e.clips.length
-                      ? '样片固定 720p30，独立素材只录第一视角。'
-                      : '请先挑选高光并生成时间线。'}
-                  </p>
+                  <p>{e.clips.length ? '样片固定 720p30，独立素材只录第一视角。' : '请先挑选高光并生成时间线。'}</p>
                   <label>
                     <input type="checkbox" checked={wav} onChange={() => setWav(!wav)} />
                     素材另存 WAV
@@ -1263,7 +1271,11 @@ export function StudioPage({
                     )}
                   </div>
                 )}
-                {s.status && <p role="status" style={{overflowWrap: 'anywhere'}}>{s.status}</p>}
+                {s.status && (
+                  <p role="status" style={{ overflowWrap: 'anywhere' }}>
+                    {s.status}
+                  </p>
+                )}
                 <p>
                   {editorTarget === 'jianying'
                     ? '剪映：在默认本地草稿库新建独立草稿，素材副本保存在工坊 Editor 目录。'
@@ -1309,8 +1321,7 @@ export function StudioPage({
                 <div className="hsline" key={j.id}>
                   <div className="hsrow">
                     <b>{j.status}</b>
-                    <small>{j.created ? new Date(j.created).toLocaleString() : j.id.slice(0, 8)}</small>{' '}
-                    {j.preset} ·{' '}
+                    <small>{j.created ? new Date(j.created).toLocaleString() : j.id.slice(0, 8)}</small> {j.preset} ·{' '}
                     {j.kind === 'angles'
                       ? '运镜素材'
                       : j.kind === 'raw'

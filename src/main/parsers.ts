@@ -8,7 +8,13 @@ export function hltvURL(input: string): string {
   return url.href
 }
 export function idFromURL(url?: string | null, kind = 'matches'): number { return Number(url?.match(new RegExp(`/${kind}/(\\d+)`))?.[1] ?? 0) }
-export function isChallenge(html: string): boolean { return /<title>\s*(Just a moment|Attention Required|请稍候|请稍等)/i.test(html) || /id="challenge-(running|error-text)"|window\._cf_chl_opt\s*=/.test(html) }
+export function isChallenge(html: string): boolean {
+  if (/<title>\s*(Just a moment|Attention Required|Please Wait|Checking your browser|Verify you are human|请稍候|请稍等)/i.test(html)) return true
+  // Cloudflare can leave its platform configuration on ordinary pages. Only the
+  // explicit challenge nodes count, and never alongside real HLTV content.
+  return /id="challenge-(running|error-text)"/.test(html) &&
+    !/(results-holder|results-all|results-sublist|result-con|teamsBox|standard-headline|event-hub-title|small-event|ongoing-event)/.test(html)
+}
 export function recentRange(now: number): { from: number; start: string; end: string } {
   const from = now - 168 * 3600_000
   return { from, start: new Date(from - 86400_000).toISOString().slice(0, 10), end: new Date(now + 86400_000).toISOString().slice(0, 10) }
