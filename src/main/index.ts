@@ -110,7 +110,11 @@ async function chooseBrowser(path: string): Promise<AppState> {
   if (!kind || !existsSync(path)) throw new Error('请选择 chrome.exe 或 msedge.exe')
   return selectBrowser(path, kind)
 }
-function state(): AppState { return { browsers, settings: store.settings, recent: store.recent, events: store.events, downloads: store.tasks.map(t => ({ ...t, files: t.files.map(f => ({ ...f, inProject:studio.inProject(t.matchId), kept:studio.storage.keep&&studio.inProject(t.matchId), missing: !existsSync(f.path) })) })), refresh: store.refresh, activity, verification, busy: busyCount > 0 || !!activity, version: app.getVersion(), update: updates.state } }
+function tutorialWanted(): boolean {
+  if (process.env.CS_DEMO_TEST_DATA && process.env.CS_DEMO_SHOW_TUTORIAL !== '1') return false
+  return store.settings.tutorialSeenVersion !== app.getVersion()
+}
+function state(): AppState { return { browsers, settings: store.settings, recent: store.recent, events: store.events, downloads: store.tasks.map(t => ({ ...t, files: t.files.map(f => ({ ...f, inProject:studio.inProject(t.matchId), kept:studio.storage.keep&&studio.inProject(t.matchId), missing: !existsSync(f.path) })) })), refresh: store.refresh, activity, verification, busy: busyCount > 0 || !!activity, version: app.getVersion(), update: updates.state, tutorial: tutorialWanted() } }
 function changed(): void { if (!closing && store && window && !window.isDestroyed()) window.webContents.send('hub:state', state()) }
 function log(error: unknown): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${(error as Error)?.stack || error}\n`) } catch {} }
 function note(text: string): void { try { const dir = join(app.getPath('userData'), 'logs'); mkdirSync(dir, { recursive: true }); appendFileSync(join(dir, 'app.log'), `${new Date().toISOString()} ${text}\n`) } catch {} }
@@ -154,6 +158,11 @@ function handlers(): void {
     return studio.call(command,value)
   })
   register('state', () => state())
+  register('dismissTutorial', () => {
+    store.settings = { ...store.settings, tutorialSeenVersion: app.getVersion() }
+    changed()
+    return state()
+  })
   register('refresh', () => work(async () => { await hltv.refreshRecent(); return state() }))
   register('cachedMatches', (kind, q) => {
     if (kind !== 'team' && kind !== 'event') throw new Error('请选择战队或赛事')

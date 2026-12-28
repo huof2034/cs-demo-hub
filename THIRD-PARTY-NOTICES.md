@@ -2,7 +2,7 @@
 
 CS Demo Hub is an independent application. It is not affiliated with HLTV.org, Valve, Steam, or Google. Match information, event and team names, and logos belong to their respective owners. The application retrieves information from HLTV on the user's device and links back to each original match page.
 
-Runtime components include Electron (MIT), electron-updater (MIT), React / React DOM (MIT), Playwright Core (Apache-2.0), Cheerio (MIT), Lucide (ISC), and 7-Zip. Package licenses accompany the installed dependencies. SQLite is in the public domain. The application mark and abstract background plan were drawn specifically for this project; original team and event logos are not replaced or redistributed as application assets.
+Runtime components include Electron (MIT), electron-updater (MIT), React / React DOM (MIT), Playwright Core (Apache-2.0), Cheerio (MIT), Lucide (ISC), 7-Zip, AdvancedFX HLAE (MIT), and FFmpeg (GPLv3). Package licenses accompany the installed dependencies. SQLite is in the public domain. The application mark and abstract background plan were drawn specifically for this project; original team and event logos are not replaced or redistributed as application assets.
 
 ## 7-Zip
 
@@ -16,7 +16,12 @@ Installed Chromium/Google Chrome and Steam/Counter-Strike 2 are separately provi
 
 The local parser uses demoinfocs-golang v6.0.0-rc.2 (MIT). The optional static geometry helper uses ValveResourceFormat 20.1.7467 (MIT). The MCP SDK, ws and Zod are MIT-licensed. See the dependency notices in resources/studio and the package licenses. The source archives for the helper projects are available from their upstream repositories: https://github.com/markus-wa/demoinfocs-golang and https://github.com/ValveResourceFormat/ValveResourceFormat .
 
-The Windows installer does not redistribute the game, Codex, HLAE or FFmpeg. Studio provisions AdvancedFX HLAE 2.193.2 and the Gyan FFmpeg 9.1 essentials build on request. The upstream projects provide source, license information and distribution conditions at https://github.com/advancedfx/advancedfx , https://ffmpeg.org/legal.html and https://www.gyan.dev/ffmpeg/builds/ . Use HLAE only for local offline demo production.
+The Windows installer does not redistribute the game or Codex. Since 2.4.0 it does redistribute the following recording components, bundled as the exact upstream archives under `resources/studio/components` and prepared per Windows user under `%LOCALAPPDATA%\CSDH-Studio\HLAE-2.193.2-FFmpeg-9.1`:
+
+- **AdvancedFX HLAE 2.193.2** (MIT License, Copyright (c) 2021 advancedfx.org). Source and release: https://github.com/advancedfx/advancedfx ; license text: `resources/studio/components/licenses/HLAE-LICENSE.txt`. HLAE's own third-party notices and licenses are included in the archive and extracted to the `hlae\LICENSES` directory. HLAE is a game hook; use it only for local offline demo production, and read its included readme and VAC warning.
+- **FFmpeg 9.1 essentials build** provided by gyan.dev (GPL v3). The binary package and its version/readme are from https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip . License text and build readme: `resources/studio/components/licenses/FFmpeg-LICENSE.txt` and `FFmpeg-README.txt`. FFmpeg source and license information: https://ffmpeg.org/legal.html and https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz ; gyan.dev build/source information: https://www.gyan.dev/ffmpeg/builds/ . The GPL v3 license text is included with the installer. If you need help obtaining the corresponding source for the bundled version, please open an issue at https://github.com/huof2034/cs-demo-hub/issues .
+
+The installer includes the unmodified component archives. On first launch, or when the user chooses to prepare them again, the archives are verified against their fixed SHA-256 digests and extracted locally. The game, Codex, and the optional editing MCP services are not redistributed with this application.
 
 ## Optional local editing MCP services
 

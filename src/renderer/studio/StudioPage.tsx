@@ -1297,14 +1297,21 @@ export function StudioPage({
                 <button onClick={() => void act('pause')}>{s.paused ? '继续队列' : '暂停队列'}</button>
               </div>
               <div className="hsline hsrow">
-                <Video /> {s.components[0] || '需安装 HLAE 和 FFmpeg'}
-                {!s.components.length && (
+                <Video />{' '}
+                {s.components[0] ||
+                  (s.componentsPreparing ? '正在准备内置录制组件…' : '录制组件尚未就绪')}
+                {!s.components.length && !s.componentsPreparing && (
                   <button className="primary" onClick={() => void act('install')}>
                     <Download />
-                    下载并校验组件
+                    {s.componentsBundled ? '重新准备内置组件' : '下载并校验组件'}
                   </button>
                 )}
               </div>
+              {s.componentsError && !s.components.length && (
+                <p role="status" style={{ color: '#daa19b', overflowWrap: 'anywhere' }}>
+                  {s.componentsError}
+                </p>
+              )}
               <div className="hsline hsrow">
                 <FolderOpen />
                 {s.output}

@@ -1,22 +1,14 @@
-import { join } from 'node:path'
+import { join, basename, dirname } from 'node:path'
 import { existsSync, createWriteStream } from 'node:fs'
-import { mkdir, rm, rename, copyFile, mkdtemp } from 'node:fs/promises'
+import { mkdir, rm, rename, copyFile, mkdtemp, readdir } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { hash, run } from './media'
 import { sevenZipPath } from '../archive'
-export const bundles = [
-  [
-    'hlae',
-    'https://github.com/advancedfx/advancedfx/releases/download/v2.193.2/hlae_2_193_2.zip',
-    '44eec643c4abbe2965b17a0b5e0a9afce5cb77f437b1907a5dd359c021e0dd86',
-  ],
-  [
-    'ff',
-    'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip',
-    'b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd',
-  ],
-]
-export const componentVersion = 'HLAE-2.193.2-FFmpeg-9.1'
+import manifest from '../../shared/component-manifest.json'
+
+export const bundles = manifest.bundles
+export const componentVersion = manifest.version
+
 export function installed(root: string) {
   return [
     'hlae/HLAE.exe',
@@ -26,32 +18,93 @@ export function installed(root: string) {
     'ff/ffmpeg.exe',
   ].every((f) => existsSync(join(root, f)))
 }
-export async function provision(root: string, notify: (s: string) => void) {
-  if (installed(root)) return
-  await mkdir(join(root, '..'), { recursive: true })
+
+/** True when the installer supplied both component archives. */
+export function bundledReady(sourceDir: string) {
+  return bundles.every((bundle) => existsSync(join(sourceDir, bundle.file)))
+}
+
+async function cleanupTemps(root: string) {
+  const parent = dirname(root)
+  const prefix = basename(root) + '-install-'
+  try {
+    for (const name of await readdir(parent)) {
+      if (name.startsWith(prefix)) await rm(join(parent, name), { recursive: true, force: true })
+    }
+  } catch {
+    // The parent is normally created below; nothing to clean if it is missing.
+  }
+}
+
+async function installArchives(
+  root: string,
+  notify: (text: string) => void,
+  archiveFor: (bundle: (typeof bundles)[number], tmp: string) => Promise<string>,
+) {
+  await mkdir(dirname(root), { recursive: true })
+  await cleanupTemps(root)
   const tmp = await mkdtemp(root + '-install-')
   try {
-    for (const [name, url, digest] of bundles) {
-      notify('正在下载和校验 ' + name)
-      const archive = join(tmp, name + '.zip')
-      const response = await fetch(url, { signal: AbortSignal.timeout(240000) })
-      if (!response.ok || !response.body) throw Error('下载失败 ' + response.status)
-      await pipeline(response.body as any, createWriteStream(archive, { flags: 'wx' }))
-      if ((await hash(archive)) !== digest) throw Error('组件校验失败，安装已中止')
+    for (const bundle of bundles) {
+      const archive = await archiveFor(bundle, tmp)
+      if ((await hash(archive)) !== bundle.sha256) throw Error('组件校验失败，安装已中止')
       await run(sevenZipPath(), [
-        name === 'ff' ? 'e' : 'x',
+        bundle.name === 'ff' ? 'e' : 'x',
         archive,
-        '-o' + join(tmp, name),
+        '-o' + join(tmp, bundle.name),
         '-y',
-        ...(name === 'ff' ? ['-ir!ffmpeg.exe', '-ir!ffprobe.exe'] : []),
+        ...(bundle.name === 'ff' ? ['-ir!ffmpeg.exe', '-ir!ffprobe.exe'] : []),
       ])
-      await rm(archive)
     }
     await mkdir(join(tmp, 'hlae/ffmpeg/bin'), { recursive: true })
     await copyFile(join(tmp, 'ff/ffmpeg.exe'), join(tmp, 'hlae/ffmpeg/bin/ffmpeg.exe'))
     if (!installed(tmp)) throw Error('组件不完整')
+    // A failed previous install can leave an incomplete directory. Replace only
+    // the app-owned versioned component directory after the new copy is complete.
+    await rm(root, { recursive: true, force: true })
     await rename(tmp, root)
   } finally {
     await rm(tmp, { recursive: true, force: true })
   }
+}
+
+/** Install only from the archives bundled by the installer; never touches the network. */
+export async function provisionBundled(
+  root: string,
+  sourceDir: string,
+  notify: (text: string) => void,
+) {
+  if (installed(root)) return
+  if (!bundledReady(sourceDir)) throw Error('内置录制组件文件缺失，请重新安装软件')
+  await installArchives(root, notify, async (bundle) => {
+    notify('正在校验内置录制组件 ' + bundle.name)
+    const archive = join(sourceDir, bundle.file)
+    if (!existsSync(archive)) throw Error('内置录制组件缺失：' + bundle.file)
+    return archive
+  })
+}
+
+/**
+ * Manual repair/install. Prefer the bundled archives when present and fall back
+ * to the fixed upstream URLs for source builds that were not prepared with them.
+ */
+export async function provision(
+  root: string,
+  notify: (text: string) => void,
+  sourceDir?: string,
+) {
+  if (installed(root)) return
+  await installArchives(root, notify, async (bundle, tmp) => {
+    const local = sourceDir ? join(sourceDir, bundle.file) : ''
+    if (local && existsSync(local)) {
+      notify('正在校验内置录制组件 ' + bundle.name)
+      return local
+    }
+    notify('正在下载和校验 ' + bundle.name)
+    const archive = join(tmp, bundle.name + '.zip')
+    const response = await fetch(bundle.url, { signal: AbortSignal.timeout(240000) })
+    if (!response.ok || !response.body) throw Error('下载失败 ' + response.status)
+    await pipeline(response.body as any, createWriteStream(archive, { flags: 'wx' }))
+    return archive
+  })
 }

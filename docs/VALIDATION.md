@@ -95,3 +95,16 @@ HLTV 取数改为默认无头 Chrome（`--headless=new` + 显式普通窗口 Use
 安装到原目录 D:\CS Demo Hub，文件版本与运行界面均为 1.5.0。升级前先使用 SQLite 备份接口备份正式数据库与旧 MSIX 缓存库，确认无进行中的下载后正常退出旧程序。
 
 升级后核对：原有 3 支关注队伍、D:\demo 保存目录、2 个任务及 5 个 Demo 记录保留，原来存在的文件仍存在。安装版完成真实 HLTV 刷新，显示 218 场最近比赛，专用 Chrome 的可见窗口数为 0。备份、正式数据与测试资料不进入公开仓库。
+
+## 2.4.0 内置录制组件与启动教程验证（2026-12-28）
+
+- 版本、package-lock 与运行时版本声明更新为 2.4.0；类型检查通过；单元测试 **118 项通过**。
+- `npm run test:tutorial` 通过：隔离数据中首次启动自动弹出、点击开始使用后记录当前版本、重启后不自动弹出、右上角入口可再次打开。`node scripts/tutorial-check.cjs --packaged` 对打包后的 `win-unpacked` 同样通过。
+- `npm run test:components` 通过：从安装包内置的 HLAE 2.193.2 与 FFmpeg 9.1 压缩包准备到临时目录，不访问网络，所需文件和 HLAE 许可文件完整。`node scripts/components-check.cjs --packaged` 同样通过。
+- `visual-check`、`history-check`、`test:studio`、`test:packaged` 均通过。
+- `npm run dist` 生成 `release/CS-Demo-Hub-Setup-2.4.0-x64.exe`（265,560,720 字节，SHA256 `9F898DDB851704FA6656465627A006E24F1DA44B8E3600C2C7E960AD39129A92`）并安装到 `D:\CS Demo Hub`，退出码 0，文件版本 2.4.0。安装目录 `resources/studio/components` 中包含两个组件压缩包与 HLAE/FFmpeg 许可证。
+- 覆盖升级前数据库备份：`%APPDATA%\CS Demo Hub\backups\before-2.4.0\hub.sqlite`（2,478,080 字节）。
+- 升级后正式数据保留：792 场比赛、114 个赛事、1 个下载任务、4 个关注队伍、12 个工坊项目、32 份素材记录。
+- 启动安装后的 v2.4.0 时，使用教程在当前界面弹出；关闭后 `tutorialSeenVersion` 记录为 `2.4.0`。录制组件目录已在正式用户下就绪，内置压缩包另行通过打包测试验证可独立准备。
+
+新增声明：HLAE 2.193.2（MIT）与 FFmpeg 9.1 essentials（GPLv3）的许可证、版本说明和来源写入 `THIRD-PARTY-NOTICES.md` 及 `resources/studio/components/licenses`。组件压缩包不提交 Git，由 `npm run prepare:components` 准备并随安装包分发。

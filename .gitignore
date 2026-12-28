@@ -15,11 +15,13 @@ DeepSeek接手日志_2026-11-15.md
 验收记录_*.md
 scripts/native-online-check.*
 下载提速评估.md
+HLTV-验证问题交接.md
 
 local-backups/
 
 release-beta/
 resources/studio/parser.exe
+resources/studio/components/*.zip
 native/map-check/bin/
 native/map-check/obj/
 resources/studio/MapCheck*

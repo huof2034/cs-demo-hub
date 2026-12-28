@@ -206,6 +206,9 @@ export type StudioState = {
   jobs: RecordingJob[]
   status: string
   components: string[]
+  componentsPreparing?: boolean
+  componentsBundled?: boolean
+  componentsError?: string
   revision: number
 }
 export const presets: Record<string, number[]> = {

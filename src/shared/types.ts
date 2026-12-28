@@ -22,7 +22,7 @@ export type BrowserMode = 'native' | BrowserKind
 export type BrowserPaths = Partial<Record<BrowserKind, string>>
 export type HistoryKind = 'team' | 'event'
 export interface HistoryPage { matches: Match[]; hasMore: boolean }
-export interface Settings { autoRefresh?: boolean; browserMode?: BrowserMode; browserPaths?: BrowserPaths; libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[]; retentionDays?: number }
+export interface Settings { autoRefresh?: boolean; browserMode?: BrowserMode; browserPaths?: BrowserPaths; libraryDir: string; steamPath: string; gamePath: string; browserPath: string; followedTeams: Team[]; retentionDays?: number; tutorialSeenVersion?: string }
 export interface RefreshInfo { at?: number; complete: boolean; error?: string; count?: number }
 export interface UpdateState {
   status: 'idle' | 'disabled' | 'checking' | 'available' | 'latest' | 'downloading' | 'downloaded' | 'error';
@@ -31,6 +31,7 @@ export interface UpdateState {
 export interface AppState {
   browsers: BrowserPaths; settings: Settings; recent: Match[]; events: EventInfo[]; downloads: DownloadTask[];
   refresh: RefreshInfo; busy: boolean; activity: string; verification: boolean; version: string; update: UpdateState;
+  tutorial: boolean;
 }
 export interface EventPage { events: EventInfo[]; hasMore: boolean }
 export interface EventMatches { event: EventInfo; matches: Match[]; refresh: RefreshInfo }
@@ -41,6 +42,7 @@ export interface HubAPI {
   studio(command:string,value?:unknown):Promise<any>; dropped(files:File[]):Promise<any>;
   state(): Promise<AppState>; refresh(): Promise<AppState>;
   setAutoRefresh(enabled:boolean): Promise<AppState>;
+  dismissTutorial(): Promise<AppState>;
   setBrowser(kind: BrowserKind): Promise<AppState>;
   setBrowserMode(mode: BrowserMode): Promise<AppState>;
   cachedMatches(kind: HistoryKind, query: string): Promise<Match[]>;

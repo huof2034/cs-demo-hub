@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url'
 import type { Store } from '../db'
 import { ingest, sources } from './import'
 import { isWithin } from '../archive'
-import { installed, componentVersion, provision } from './components'
+import { installed, componentVersion, provision, provisionBundled, bundledReady } from './components'
 import { render, type Asset } from './jobs'
 import { music, storyboard, inspectExport } from './media'
 import { validate, profileSchema, endpoint, context, sanitize, directorScope, direct } from '../ai/director'
@@ -73,12 +73,15 @@ const pick = async (kind: string, extensions: string[] = []) =>
     })
   ).filePaths
 export class Studio {
-  tools = join(process.env.LOCALAPPDATA || app.getPath('userData'), 'CSDH-Studio', componentVersion)
+  tools =
+    process.env.CS_DEMO_STUDIO_TOOLS ||
+    join(process.env.LOCALAPPDATA || app.getPath('userData'), 'CSDH-Studio', componentVersion)
   defaultRoot = join(
     process.env.CS_DEMO_TEST_DATA || process.env.LOCALAPPDATA || app.getPath('userData'),
     'CSDH-Studio',
   )
   scripts = app.isPackaged ? join(process.resourcesPath, 'studio') : resolve('resources/studio')
+  bundledDir = join(this.scripts, 'components')
   storage: StorageConfig
   maintaining = false
   get root() {
@@ -96,6 +99,8 @@ export class Studio {
   importing = false
   busy = false
   installing = false
+  preparing = false
+  componentsError = ''
   editorBusy = false
   paused = false
   disposed = false
@@ -165,6 +170,27 @@ export class Studio {
     this.scan = setInterval(() => void this.rescan(), 12000)
     void this.rescan()
     this.bridge = openBridge((name, args) => this.tool(name, args))
+    if (
+      !installed(this.tools) &&
+      bundledReady(this.bundledDir) &&
+      (!process.env.CS_DEMO_TEST_DATA || process.env.CS_DEMO_COMPONENTS === '1')
+    ) {
+      void this.prepareComponents()
+    }
+  }
+  private async prepareComponents() {
+    if (this.preparing || this.installing || installed(this.tools) || !bundledReady(this.bundledDir)) return
+    this.preparing = true
+    try {
+      await provisionBundled(this.tools, this.bundledDir, (text) => this.save(text))
+      this.componentsError = ''
+      this.save('内置录制组件已就绪')
+    } catch (error) {
+      this.componentsError = (error as Error).message
+      this.log(error)
+    } finally {
+      this.preparing = false
+    }
   }
   get project() {
     return this.data.projects.find((x) => x.id === this.data.active)!
@@ -180,12 +206,16 @@ export class Studio {
   }
   state() {
     const assets = this.assets.map(({ source, index, ...a }) => a)
+    const ready = installed(this.tools)
     return {
       ...this.data,
       paused: this.paused,
       editing: this.editorBusy,
       assets,
-      components: installed(this.tools) ? [componentVersion] : [],
+      components: ready ? [componentVersion] : [],
+      componentsPreparing: this.preparing || this.installing,
+      componentsBundled: bundledReady(this.bundledDir),
+      componentsError: ready ? '' : this.componentsError,
     }
   }
   close() {
@@ -936,11 +966,15 @@ export class Studio {
         break
       }
       case 'install':
-        if (!this.installing) {
+        if (!this.installing && !this.preparing) {
           this.installing = true
+          this.componentsError = ''
           try {
-            await provision(this.tools, (x) => this.save(x))
+            await provision(this.tools, (x) => this.save(x), this.bundledDir)
             this.save('录制组件就绪')
+          } catch (error) {
+            this.componentsError = (error as Error).message
+            throw error
           } finally {
             this.installing = false
           }

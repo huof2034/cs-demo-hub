@@ -451,3 +451,96 @@ button.data-source:hover {
 .match-grid.recommended .match-versus {
   grid-template-columns: minmax(0, 1fr) 62px minmax(0, 1fr);
 }
+
+button.tutorial-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  background: transparent;
+}
+button.tutorial-link:hover {
+  color: var(--ink);
+}
+.tutorial-modal {
+  width: min(780px, calc(100vw - 48px));
+}
+.tutorial-modal h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  margin: 8px 0 10px;
+}
+.tutorial-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 22px 0 16px;
+}
+.tutorial-card {
+  border: 1px solid #373b41;
+  background: #181b1f;
+  border-radius: 10px;
+  padding: 15px 16px;
+}
+.tutorial-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 8px;
+  color: var(--ink);
+}
+.tutorial-card h3 svg {
+  color: var(--accent);
+  flex: none;
+}
+.tutorial-card p {
+  font-size: 12px;
+  line-height: 1.75;
+  color: #a8adb5;
+}
+.tutorial-card b {
+  color: #e2b58d;
+  font-weight: 600;
+}
+.tutorial-card code {
+  color: #d8c7b1;
+  font-size: 11px;
+}
+.tutorial-note {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  border: 1px solid #3d4a44;
+  background: #17221e;
+  border-radius: 9px;
+  padding: 12px 14px;
+  color: #aebbb4;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.tutorial-note svg {
+  color: #8fc7a8;
+  flex: none;
+  margin-top: 1px;
+}
+.tutorial-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 18px;
+}
+.tutorial-actions small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+@media (max-width: 720px) {
+  .tutorial-grid {
+    grid-template-columns: 1fr;
+  }
+}

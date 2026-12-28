@@ -1,0 +1,17 @@
+{
+  "version": "HLAE-2.193.2-FFmpeg-9.1",
+  "bundles": [
+    {
+      "name": "hlae",
+      "file": "hlae_2_193_2.zip",
+      "url": "https://github.com/advancedfx/advancedfx/releases/download/v2.193.2/hlae_2_193_2.zip",
+      "sha256": "44eec643c4abbe2965b17a0b5e0a9afce5cb77f437b1907a5dd359c021e0dd86"
+    },
+    {
+      "name": "ff",
+      "file": "ffmpeg-9.1-essentials_build.zip",
+      "url": "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip",
+      "sha256": "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd"
+    }
+  ]
+}

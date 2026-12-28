@@ -2,7 +2,7 @@
 
 **一场 Demo，一部高光片。** 在 Windows 上查找 CS2 比赛、下载录像，按选手筛出多杀和残局。用高光工坊录制第一视角和电影镜头，在本机完成剪辑，或把素材交给剪映和达芬奇继续精剪。
 
-[下载 Windows 安装包](https://github.com/huof2034/cs-demo-hub/releases/latest) · [版本记录](https://github.com/huof2034/cs-demo-hub/releases) · [反馈问题](https://github.com/huof2034/cs-demo-hub/issues) · [高光工坊使用说明](docs/Studio.md)
+[下载 Windows 安装包](https://github.com/huof2034/cs-demo-hub/releases/latest) · [使用说明书](docs/使用说明书.md) · [版本记录](https://github.com/huof2034/cs-demo-hub/releases) · [反馈问题](https://github.com/huof2034/cs-demo-hub/issues) · [高光工坊使用说明](docs/Studio.md)
 
 [![CS Demo Hub 横版发布片封面，一场 Demo，一部高光片。点击下载有声完整版](docs/media/launch-cover.png)](https://github.com/huof2034/cs-demo-hub/releases/download/v2.2.1/CS-Demo-Hub-Launch.mp4)
 
@@ -16,6 +16,18 @@
 片中从 KSCERATO 的 4 份本地录像中筛出 11 段高光，交给 Codex 选出 6 段。界面经过调色，剪映时间线为演示动画。基础筛选可在本地完成，Codex 和外部剪辑软件为可选功能。
 
 </details>
+
+## 2.4.0 更新
+
+- 安装包内置 HLAE 2.193.2 与 FFmpeg 9.1。首次启动会自动准备录制组件，不再需要联网下载；导出页会显示 `HLAE-2.193.2-FFmpeg-9.1`。安装包体积因此增大，组件为每个 Windows 用户准备一次。
+- 启动软件后自动弹出使用教程；首次打开或更新后显示一次，之后可从右上角「使用教程」再次打开。教程内容和完整操作见 [使用说明书](docs/使用说明书.md)。
+- 同时包含 2.3.2 的完美世界平台录制兼容和第一视角停滞检测。
+
+## 2.3.2 更新
+
+- 修复部分完美世界平台 CS2 Demo 录制时第一视角卡顿、画面停在原地的问题。录制时自动识别受影响的录像并启用兼容模式，重新导出会跳过旧版镜头缓存。
+- 增加第一视角停滞检测：录像数据表明选手明显移动、镜头却停在原地时，录制会停止并提示具体片段编号。已经录出卡顿视频的用户，请在升级后打开原项目重新导出。
+- 5E 和常规赛事录像沿用原有回放方式。
 
 ## 2.3.1 更新
 
@@ -67,7 +79,7 @@
 - 本地规则可完成分镜、节奏和基础剪辑；也可以配置 Codex 订阅或 OpenAI 兼容服务，由模型在本地校验后修改结构化时间线。
 - 支持多段视频预览、入点/出点、速度、音量、轻调色、配乐和音乐节拍对齐；时间线自动保存、可撤销，并可保存多个版本。
 - 第一视角和电影机位录制，支持 HUD、准星、跟拍、侧拍、推进、环绕、固定机位和自定义关键帧。自动运镜会检查地图几何与其他玩家位置，无法通过时回退第一视角。
-- 使用 HLAE + FFmpeg 离线录制；预览、成片、独立第一视角、运镜素材和 120 fps 慢放素材按需输出。首次使用会下载并校验组件，游戏必须处于关闭状态，并请仅在离线回放中使用。
+- 使用 HLAE + FFmpeg 离线录制；预览、成片、独立第一视角、运镜素材和 120 fps 慢放素材按需输出。录制组件已随安装包内置，首次启动自动准备；游戏必须处于关闭状态，并请仅在离线回放中使用。
 - AI 密钥由 Electron `safeStorage` 加密保存；每次调用外部 API 和发送审片画面都单独确认。模型只接收去标识的剪辑上下文，不上传 Demo、音频或完整视频。
 - 在「导出与队列 → 交给剪辑软件」把已完成录制任务或本地 MP4 交给剪映或达芬奇继续编辑。可由 Codex 重新设计剪辑顺序，也可保留现有顺序；写入前显示片段顺序和时长。剪映生成独立草稿，达芬奇在当前工程中新建时间线。
 - 剪映和达芬奇是可选的本机目标，需要本机已安装并运行相应的 MCP 组件（不由 CS Demo Hub 安装包分发）。剪映自动打开需要登录剪映；达芬奇需要在启动后手动运行桥接脚本。
@@ -75,9 +87,9 @@
 
 ## 安装
 
-需要 Windows 10/11 x64、Steam 和已安装的 Counter-Strike 2。HLTV 默认使用软件内置 Chromium，不需要安装浏览器扩展；Google Chrome / Microsoft Edge 仅作为可选的备用访问方式。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 和 FFmpeg 会在首次使用时按固定来源和 SHA-256 下载。当前安装包未做代码签名。
+需要 Windows 10/11 x64、Steam 和已安装的 Counter-Strike 2。HLTV 默认使用软件内置 Chromium，不需要安装浏览器扩展；Google Chrome / Microsoft Edge 仅作为可选的备用访问方式。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 2.193.2 和 FFmpeg 9.1 已随安装包内置，首次启动自动准备，不需要额外下载。当前安装包未做代码签名。
 
-从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.3.1-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
+从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.4.0-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
 
 **1.1.0 及以上版本可以在软件内检查并安装正式版更新。** 1.0.3 及以前版本没有自动更新模块，需要手动安装一次新版。覆盖安装会保留设置、下载记录、Demo 文件和高光工坊数据。推荐继续使用原安装位置。
 
@@ -140,8 +152,11 @@ npm ci
 node node_modules/electron/install.js
 npm run build:parser
 npm run build:map
+npm run prepare:components
 npm run build
 ```
+
+`npm run prepare:components` 会下载并校验 HLAE 2.193.2 与 FFmpeg 9.1 的固定压缩包到 `resources/studio/components`，由安装包打包；这些压缩包不提交到 Git。`npm run dist` 会自动执行这一步。只查看源码或不重新打包时不需要下载它们。
 
 主要验证命令：
 
@@ -154,14 +169,16 @@ npm run test:browser     # Chrome 窗口显隐、查询和下载链接测试（�
 npm run test:browser -- --edge   # 使用 Edge 执行相同测试
 node scripts/history-check.cjs   # 两款浏览器均已安装时，检查切换、重启、历史搜索和小窗口布局
 npm run test:studio      # 隔离数据下检查高光工坊界面与 MCP
-npm run dist             # 生成 NSIS 安装包、blockmap、latest.yml，不发布
+npm run test:tutorial    # 首次启动教程弹出、持久化和再次打开
+npm run test:components  # 从安装包内置压缩包自动准备 HLAE/FFmpeg
+npm run dist             # 生成 NSIS 安装包、blockmap、latest.yml，不发布；会自动准备内置组件
 npm run test:packaged
 npm run test:updates     # 独立应用 ID，实际测试两个 NSIS 版本的下载和安装
 ```
 
 `test:updates` 会构建并安装两个独立测试版本，通过本机 loopback 更新源升级，然后卸载测试应用；不使用生产安装目录或正式数据库。它可能耗时数分钟。`test:installer` 检测到正式安装时会跳过，以保护已有安装。
 
-`test:studio` 默认只使用隔离测试数据，不启动游戏。需要真实录像或录制时，按 `docs/Studio.md` 的测试说明显式设置 `HS_TEST_DEMO` 等环境变量。隔离测试资料位于 `.test-data`，不要上传。`CS_DEMO_TEST_DATA`、`CS_DEMO_NO_AUTO_REFRESH=1`、`CS_DEMO_NO_AUTO_UPDATE=1` 供测试使用。
+`test:studio` 默认只使用隔离测试数据，不启动游戏。需要真实录像或录制时，按 `docs/Studio.md` 的测试说明显式设置 `HS_TEST_DEMO` 等环境变量。隔离测试资料位于 `.test-data`，不要上传。`CS_DEMO_TEST_DATA`、`CS_DEMO_NO_AUTO_REFRESH=1`、`CS_DEMO_NO_AUTO_UPDATE=1` 供测试使用；教程自动弹出在隔离测试数据中默认关闭，使用 `CS_DEMO_SHOW_TUTORIAL=1` 可强制开启。`test:components` 使用临时组件目录并设置 `CS_DEMO_COMPONENTS=1`，不会覆盖正式组件。
 
 ## 发布维护
 
@@ -173,4 +190,4 @@ npm run test:updates     # 独立应用 ID，实际测试两个 NSIS 版本的�
 
 每次 Release 必须同时保留安装包、`.blockmap`、`latest.yml` 和源码 ZIP。不要把已发布的同版本安装包替换为其他内容；后续修改递增版本号。发布后确认 `v<version>` Release 为 `draft=false`、`prerelease=false`，且 `latest.yml` 指向的新安装包 SHA-512 与 GitHub 资产一致。
 
-代码采用 MIT 许可。内置 7-Zip 的许可见 [第三方声明](THIRD-PARTY-NOTICES.md)。战队、赛事名称和标识属于各自权利人。项目与 HLTV.org、Valve、Google 无隶属关系。
+代码采用 MIT 许可。内置 7-Zip、HLAE、FFmpeg 的许可和来源说明见 [第三方声明](THIRD-PARTY-NOTICES.md)。战队、赛事名称和标识属于各自权利人。项目与 HLTV.org、Valve、Google 无隶属关系。
