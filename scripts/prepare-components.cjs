@@ -39,6 +39,14 @@ async function prepare(bundle) {
 ;(async () => {
   await fsp.mkdir(target, { recursive: true })
   for (const bundle of manifest.bundles) await prepare(bundle)
+  // Build inputs from older releases must not be moved into the installer.
+  const keep = new Set(manifest.bundles.map((bundle) => bundle.file))
+  for (const name of await fsp.readdir(target)) {
+    if (name.toLowerCase().endsWith('.zip') && !keep.has(name)) {
+      await fsp.rm(path.join(target, name), { force: true })
+      console.log(`component: removed obsolete archive ${name}`)
+    }
+  }
   console.log(`components ready: ${manifest.version}`)
 })().catch((error) => {
   console.error(error.message)

@@ -17,6 +17,15 @@
 
 </details>
 
+## 2.4.1 更新
+
+- 内置 HLAE 升级到 **2.194.0**，修复 CS2 1.42.0.2 等游戏更新后录制时出现的「离线回放握手超时」；FFmpeg 保持 9.1。首次启动会把新版本准备到 `%LOCALAPPDATA%\CSDH-Studio\HLAE-2.194.0-FFmpeg-9.1`。
+- 在「高光工坊 → 导出与队列」新增「更新录制组件」。点击后会读取项目维护的在线组件清单，发现更新版本即下载、按 SHA-256 校验并切换到新版本，不必等待新的软件安装包。更新时需联网并等待录制队列空闲；失败不会替换当前组件。
+- 更新到新版本后仍会弹出一次使用教程；之后可从右上角「使用教程」再次打开。
+- 同时包含 2.4.0 的内置组件与启动教程，以及 2.3.2 的完美世界平台录制兼容和第一视角停滞检测。
+
+新版简明说明见 [CS Demo Hub 2.4.1 最新使用说明](docs/使用说明_2.4.1.md)。
+
 ## 2.4.0 更新
 
 - 安装包内置 HLAE 2.193.2 与 FFmpeg 9.1。首次启动会自动准备录制组件，不再需要联网下载；导出页会显示 `HLAE-2.193.2-FFmpeg-9.1`。安装包体积因此增大，组件为每个 Windows 用户准备一次。
@@ -87,9 +96,9 @@
 
 ## 安装
 
-需要 Windows 10/11 x64、Steam 和已安装的 Counter-Strike 2。HLTV 默认使用软件内置 Chromium，不需要安装浏览器扩展；Google Chrome / Microsoft Edge 仅作为可选的备用访问方式。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 2.193.2 和 FFmpeg 9.1 已随安装包内置，首次启动自动准备，不需要额外下载。当前安装包未做代码签名。
+需要 Windows 10/11 x64、Steam 和已安装的 Counter-Strike 2。HLTV 默认使用软件内置 Chromium，不需要安装浏览器扩展；Google Chrome / Microsoft Edge 仅作为可选的备用访问方式。高光工坊的自动机位几何检查需要 .NET 10 运行时，未安装时会安全回退第一视角；HLAE 2.194.0 和 FFmpeg 9.1 已随安装包内置，首次启动自动准备，不需要额外下载；之后可在导出页点「更新录制组件」检查在线清单里的新版本。当前安装包未做代码签名。
 
-从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.4.0-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
+从 [Releases](https://github.com/huof2034/cs-demo-hub/releases/latest) 下载 `CS-Demo-Hub-Setup-2.4.1-x64.exe`，安装时可选择位置。默认覆盖升级旧版安装目录。剪映和达芬奇目标需要本机另行安装对应的 MCP 组件，安装包不包含这些组件。
 
 **1.1.0 及以上版本可以在软件内检查并安装正式版更新。** 1.0.3 及以前版本没有自动更新模块，需要手动安装一次新版。覆盖安装会保留设置、下载记录、Demo 文件和高光工坊数据。推荐继续使用原安装位置。
 
@@ -156,7 +165,9 @@ npm run prepare:components
 npm run build
 ```
 
-`npm run prepare:components` 会下载并校验 HLAE 2.193.2 与 FFmpeg 9.1 的固定压缩包到 `resources/studio/components`，由安装包打包；这些压缩包不提交到 Git。`npm run dist` 会自动执行这一步。只查看源码或不重新打包时不需要下载它们。
+`npm run prepare:components` 会下载并校验 HLAE 2.194.0 与 FFmpeg 9.1 的固定压缩包到 `resources/studio/components`，由安装包打包；这些压缩包不提交到 Git。`npm run dist` 会自动执行这一步，并清理不再引用的旧构建压缩包。只查看源码或不重新打包时不需要下载它们。
+
+录制组件的在线更新从 main 分支的 [component-manifest.json](src/shared/component-manifest.json) 读取版本、下载地址与 SHA-256。发布新的录制组件时，更新该清单并推送到 main，已安装的 2.4.1 及以上版本即可通过「更新录制组件」获取，不必重新发布安装包；安装包仍会内置当时清单中的版本作为离线兜底。
 
 主要验证命令：
 
@@ -171,6 +182,7 @@ node scripts/history-check.cjs   # 两款浏览器均已安装时，检查切换
 npm run test:studio      # 隔离数据下检查高光工坊界面与 MCP
 npm run test:tutorial    # 首次启动教程弹出、持久化和再次打开
 npm run test:components  # 从安装包内置压缩包自动准备 HLAE/FFmpeg
+npm run test:component-update  # 用本地模拟清单验证「更新录制组件」下载、校验和切换
 npm run dist             # 生成 NSIS 安装包、blockmap、latest.yml，不发布；会自动准备内置组件
 npm run test:packaged
 npm run test:updates     # 独立应用 ID，实际测试两个 NSIS 版本的下载和安装
@@ -178,7 +190,7 @@ npm run test:updates     # 独立应用 ID，实际测试两个 NSIS 版本的�
 
 `test:updates` 会构建并安装两个独立测试版本，通过本机 loopback 更新源升级，然后卸载测试应用；不使用生产安装目录或正式数据库。它可能耗时数分钟。`test:installer` 检测到正式安装时会跳过，以保护已有安装。
 
-`test:studio` 默认只使用隔离测试数据，不启动游戏。需要真实录像或录制时，按 `docs/Studio.md` 的测试说明显式设置 `HS_TEST_DEMO` 等环境变量。隔离测试资料位于 `.test-data`，不要上传。`CS_DEMO_TEST_DATA`、`CS_DEMO_NO_AUTO_REFRESH=1`、`CS_DEMO_NO_AUTO_UPDATE=1` 供测试使用；教程自动弹出在隔离测试数据中默认关闭，使用 `CS_DEMO_SHOW_TUTORIAL=1` 可强制开启。`test:components` 使用临时组件目录并设置 `CS_DEMO_COMPONENTS=1`，不会覆盖正式组件。
+`test:studio` 默认只使用隔离测试数据，不启动游戏。需要真实录像或录制时，按 `docs/Studio.md` 的测试说明显式设置 `HS_TEST_DEMO` 等环境变量。隔离测试资料位于 `.test-data`，不要上传。`CS_DEMO_TEST_DATA`、`CS_DEMO_NO_AUTO_REFRESH=1`、`CS_DEMO_NO_AUTO_UPDATE=1` 供测试使用；教程自动弹出在隔离测试数据中默认关闭，使用 `CS_DEMO_SHOW_TUTORIAL=1` 可强制开启。`test:components` 使用临时组件目录并设置 `CS_DEMO_COMPONENTS=1`，不会覆盖正式组件；`test:component-update` 通过 `CS_DEMO_COMPONENT_CHANNEL_URL` 指向本地模拟清单，也不会覆盖正式组件。
 
 ## 发布维护
 

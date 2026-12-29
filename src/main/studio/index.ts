@@ -4,14 +4,24 @@ import { app, dialog, safeStorage, shell, net, protocol } from 'electron'
 import { config, inventory, migrate, prune, sizeLabel, space, GiB, type StorageConfig } from './storage'
 import { estimate, diagnose, directions } from '../../shared/production'
 import { randomUUID } from 'node:crypto'
-import { join, resolve, parse, extname, basename } from 'node:path'
+import { join, resolve, parse, extname, basename, dirname } from 'node:path'
 import { stat, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { Store } from '../db'
 import { ingest, sources } from './import'
 import { isWithin } from '../archive'
-import { installed, componentVersion, provision, provisionBundled, bundledReady } from './components'
+import {
+  installed,
+  installedVersions,
+  componentVersion,
+  provision,
+  provisionBundled,
+  provisionRemote,
+  bundledReady,
+  fetchComponentManifest,
+} from './components'
+import { compareComponentVersions } from '../../shared/component-channel'
 import { render, type Asset } from './jobs'
 import { music, storyboard, inspectExport } from './media'
 import { validate, profileSchema, endpoint, context, sanitize, directorScope, direct } from '../ai/director'
@@ -73,9 +83,12 @@ const pick = async (kind: string, extensions: string[] = []) =>
     })
   ).filePaths
 export class Studio {
-  tools =
-    process.env.CS_DEMO_STUDIO_TOOLS ||
-    join(process.env.LOCALAPPDATA || app.getPath('userData'), 'CSDH-Studio', componentVersion)
+  componentBase = process.env.CS_DEMO_STUDIO_TOOLS
+    ? dirname(process.env.CS_DEMO_STUDIO_TOOLS)
+    : join(process.env.LOCALAPPDATA || app.getPath('userData'), 'CSDH-Studio')
+  baselineTools = process.env.CS_DEMO_STUDIO_TOOLS || join(this.componentBase, componentVersion)
+  tools = this.baselineTools
+  activeVersion = componentVersion
   defaultRoot = join(
     process.env.CS_DEMO_TEST_DATA || process.env.LOCALAPPDATA || app.getPath('userData'),
     'CSDH-Studio',
@@ -100,6 +113,7 @@ export class Studio {
   busy = false
   installing = false
   preparing = false
+  componentsUpdating = false
   componentsError = ''
   editorBusy = false
   paused = false
@@ -114,6 +128,17 @@ export class Studio {
     private confirm: (message: string, detail: string) => Promise<boolean>,
     private log: (e: unknown) => void,
   ) {
+    if (!process.env.CS_DEMO_STUDIO_TOOLS) {
+      const versions = installedVersions(this.componentBase)
+      const latest = versions.at(-1)
+      const canPrepare =
+        bundledReady(this.bundledDir) &&
+        (!process.env.CS_DEMO_TEST_DATA || process.env.CS_DEMO_COMPONENTS === '1')
+      if (latest && !(canPrepare && compareComponentVersions(componentVersion, latest.version) > 0)) {
+        this.tools = latest.root
+        this.activeVersion = latest.version
+      }
+    }
     this.storage = config(db, this.defaultRoot)
     const p = initial()
     this.data = db.get<StudioState>('studio', 'state') ?? {
@@ -212,8 +237,9 @@ export class Studio {
       paused: this.paused,
       editing: this.editorBusy,
       assets,
-      components: ready ? [componentVersion] : [],
+      components: ready && !this.componentsUpdating ? [this.activeVersion] : [],
       componentsPreparing: this.preparing || this.installing,
+      componentsUpdating: this.componentsUpdating,
       componentsBundled: bundledReady(this.bundledDir),
       componentsError: ready ? '' : this.componentsError,
     }
@@ -360,6 +386,7 @@ export class Studio {
   }
   async queue(kind: RecordingJob['kind'], preset: string, wav = false) {
     if (this.editorBusy) throw Error('请等待剪辑软件工程写入完成')
+    if (this.installing || this.preparing) throw Error('录制组件正在准备，请稍候')
     const p = structuredClone(this.project)
     if (
       !['preview', 'raw', 'film', 'angles'].includes(kind) ||
@@ -435,7 +462,8 @@ export class Studio {
     return job
   }
   async pump() {
-    if (this.maintaining || this.busy || this.paused || this.disposed) return
+    if (this.maintaining || this.busy || this.paused || this.disposed || this.installing || this.preparing)
+      return
     const j = this.data.jobs
       .slice()
       .reverse()
@@ -970,7 +998,9 @@ export class Studio {
           this.installing = true
           this.componentsError = ''
           try {
-            await provision(this.tools, (x) => this.save(x), this.bundledDir)
+            await provision(this.baselineTools, (x) => this.save(x), this.bundledDir)
+            this.tools = this.baselineTools
+            this.activeVersion = componentVersion
             this.save('录制组件就绪')
           } catch (error) {
             this.componentsError = (error as Error).message
@@ -978,6 +1008,37 @@ export class Studio {
           } finally {
             this.installing = false
           }
+        }
+        break
+      case 'updateComponents':
+        if (this.installing || this.preparing || this.componentsUpdating)
+          throw Error('录制组件正在处理中，请稍候')
+        if (!installed(this.tools)) throw Error('请先准备录制组件')
+        if (this.busy || s.jobs.some((j) => ['等待', '运行中'].includes(j.status)))
+          throw Error('请等待录制队列结束再更新录制组件')
+        if (this.importing) throw Error('请等待录像导入结束再更新录制组件')
+        this.installing = true
+        this.componentsUpdating = true
+        this.componentsError = ''
+        try {
+          this.save('正在检查录制组件更新…')
+          const remote = await fetchComponentManifest()
+          if (compareComponentVersions(remote.version, this.activeVersion) <= 0) {
+            this.save('录制组件已是最新版本：' + this.activeVersion)
+          } else {
+            const target = join(this.componentBase, remote.version)
+            this.save('发现新录制组件 ' + remote.version + '，正在更新…')
+            if (!installed(target)) await provisionRemote(target, remote, (x) => this.save(x))
+            this.tools = target
+            this.activeVersion = remote.version
+            this.save('录制组件已更新到 ' + remote.version)
+          }
+        } catch (error) {
+          this.save('更新录制组件失败：' + (error as Error).message)
+          throw error
+        } finally {
+          this.componentsUpdating = false
+          this.installing = false
         }
         break
       case 'account':

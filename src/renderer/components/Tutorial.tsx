@@ -35,7 +35,7 @@ export function Tutorial({ version, onClose }: { version: string; onClose: () =>
       title: '高光工坊',
       text: (
         <>
-          安装包已内置 HLAE 和 FFmpeg，首次启动软件会自动准备录制组件，无需再下载。按「录像与选手 → 挑选高光 → 预览与精剪 → 导出与队列」制作高光；录制前请关闭 CS2、保持 Steam 登录，并且只在离线 Demo 中使用。
+          安装包已内置 HLAE 和 FFmpeg，首次启动软件会自动准备录制组件，无需再下载。以后游戏更新时，可在导出页点击「更新录制组件」检查新版；按「录像与选手 → 挑选高光 → 预览与精剪 → 导出与队列」制作高光。录制前请关闭 CS2、保持 Steam 登录，并且只在离线 Demo 中使用。
         </>
       ),
     },

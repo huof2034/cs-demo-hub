@@ -2,17 +2,19 @@ const { _electron: electron } = require('playwright-core')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
+const manifest = require('../src/shared/component-manifest.json')
 
 const root = path.resolve('.test-data')
 fs.mkdirSync(root, { recursive: true })
 const data = fs.mkdtempSync(path.join(root, 'components-check-'))
-const tools = path.join(data, 'CSDH-Studio', 'HLAE-2.193.2-FFmpeg-9.1')
+const tools = path.join(data, 'CSDH-Studio', manifest.version)
 const packaged = process.argv.includes('--packaged')
 
 ;(async () => {
   assert.ok(
-    fs.existsSync(path.resolve('resources/studio/components/hlae_2_193_2.zip')) &&
-      fs.existsSync(path.resolve('resources/studio/components/ffmpeg-9.1-essentials_build.zip')),
+    manifest.bundles.every((bundle) =>
+      fs.existsSync(path.resolve('resources/studio/components', bundle.file)),
+    ),
     'Run npm run prepare:components before test:components',
   )
   const app = await electron.launch({
@@ -40,7 +42,7 @@ const packaged = process.argv.includes('--packaged')
       }
       await page.waitForTimeout(1000)
     }
-    assert.deepEqual(state.components, ['HLAE-2.193.2-FFmpeg-9.1'])
+    assert.deepEqual(state.components, [manifest.version])
     assert.equal(state.componentsError ?? '', '')
     for (const file of [
       'hlae/HLAE.exe',

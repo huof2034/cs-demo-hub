@@ -108,3 +108,16 @@ HLTV 取数改为默认无头 Chrome（`--headless=new` + 显式普通窗口 Use
 - 启动安装后的 v2.4.0 时，使用教程在当前界面弹出；关闭后 `tutorialSeenVersion` 记录为 `2.4.0`。录制组件目录已在正式用户下就绪，内置压缩包另行通过打包测试验证可独立准备。
 
 新增声明：HLAE 2.193.2（MIT）与 FFmpeg 9.1 essentials（GPLv3）的许可证、版本说明和来源写入 `THIRD-PARTY-NOTICES.md` 及 `resources/studio/components/licenses`。组件压缩包不提交 Git，由 `npm run prepare:components` 准备并随安装包分发。
+
+## 2.4.1 HLAE 2.194.0 与组件在线更新验证（2026-12-29）
+
+- 版本、package-lock 与运行时版本声明更新为 2.4.1；类型检查通过；单元测试 **123 项通过**。
+- HLAE 升级到 2.194.0（压缩包 `hlae_2_194_0.zip`，SHA256 `82c3d4649ffcf9de93e1bc266061299280489ff465f9f2e6a38ac1877386eda1`），FFmpeg 保持 9.1。`npm run prepare:components` 会移除未被清单引用的旧构建压缩包。
+- `npm run test:components` 与 `node scripts/components-check.cjs --packaged` 通过：内置的 HLAE 2.194.0 / FFmpeg 9.1 可独立解压校验。
+- `npm run test:component-update` 与 `node scripts/component-update-check.cjs --packaged` 通过：用本地 HTTP 清单模拟 HLAE-2.195.0-FFmpeg-9.1，点击「更新录制组件」后完成下载、SHA-256 校验、解压、切换版本，并验证了安装目录和发布文件。
+- `test:tutorial`、`visual-check`、`history-check`、`test:studio`、`test:packaged` 均通过。
+- `npm run dist` 生成 `release/CS-Demo-Hub-Setup-2.4.1-x64.exe`（265,571,040 字节，SHA256 `BF8FDAC67C20F0F7DA880106FEE7354EA640580FB205E02C9BEF4F737A179A2D`）；安装目录 `resources/studio/components` 包含 HLAE 2.194.0 压缩包与 FFmpeg 9.1 压缩包。
+- 在线组件清单地址：`https://raw.githubusercontent.com/huof2034/cs-demo-hub/main/src/shared/component-manifest.json`。发布新的 HLAE/FFmpeg 版本时更新该清单并推送到 main，2.4.1 及以上版本即可使用「更新录制组件」获取。
+- 覆盖升级前备份：`%APPDATA%\CS Demo Hub\backups\before-2.4.1\hub.sqlite`（2,498,560 字节）。
+- `CS-Demo-Hub-Setup-2.4.1-x64.exe` 安装到 `D:\CS Demo Hub` 退出码 0，文件版本与界面版本为 2.4.1。升级后保留：830 场比赛、124 个赛事、1 个下载任务（4 份 Demo 均存在）、13 个工坊项目、32 份素材记录、4 个关注队伍；使用教程在启动时弹出，关闭后 `tutorialSeenVersion` 为 2.4.1。
+- 首次启动 v2.4.1 时，正式用户目录自动准备出 `HLAE-2.194.0-FFmpeg-9.1`；`HLAE.exe` 文件版本为 2.194.0.0，旧 `HLAE-2.193.2-FFmpeg-9.1` 目录保留。组件更新选项的模拟更新测试在开发版和打包版均通过。

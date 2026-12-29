@@ -26,6 +26,7 @@ import {
   Music2,
   Plus,
   Redo2,
+  RefreshCw,
   Scissors,
   Trash2,
   Undo2,
@@ -1304,6 +1305,20 @@ export function StudioPage({
                   <button className="primary" onClick={() => void act('install')}>
                     <Download />
                     {s.componentsBundled ? '重新准备内置组件' : '下载并校验组件'}
+                  </button>
+                )}
+                {s.components.length > 0 && (
+                  <button
+                    title="从在线组件清单检查并更新 HLAE / FFmpeg；需要联网"
+                    disabled={
+                      s.componentsPreparing ||
+                      s.componentsUpdating ||
+                      s.jobs.some((j) => ['等待', '运行中'].includes(j.status))
+                    }
+                    onClick={() => void act('updateComponents')}
+                  >
+                    <RefreshCw />
+                    {s.componentsUpdating ? '正在更新录制组件…' : '更新录制组件'}
                   </button>
                 )}
               </div>

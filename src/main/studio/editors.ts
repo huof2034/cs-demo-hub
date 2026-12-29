@@ -106,7 +106,7 @@ async function connect<T>(
   const options = services[kind]
   if (![options.command, ...options.args].every((path) => existsSync(path)))
     throw Error('缺少本机 MCP 或 Node.js 组件 · ' + labels[kind])
-  const client = new Client({ name: 'cs-demo-hub', version: '2.4.0' })
+  const client = new Client({ name: 'cs-demo-hub', version: '2.4.1' })
   const env: Record<string, string> = {
     PYTHONUTF8: '1',
     JIANYING_ASSET_ROOT: join(root, 'Media'),

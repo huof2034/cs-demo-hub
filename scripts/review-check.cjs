@@ -40,10 +40,11 @@ const server = http.createServer((req, res) => {
 })
 async function run() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const componentManifest = require('../src/shared/component-manifest.json')
   const cli = path.join(
     process.env.LOCALAPPDATA,
     'CSDH-Studio',
-    'HLAE-2.193.2-FFmpeg-9.1',
+    componentManifest.version,
     'ff',
     'ffmpeg.exe',
   )

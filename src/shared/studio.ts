@@ -207,6 +207,7 @@ export type StudioState = {
   status: string
   components: string[]
   componentsPreparing?: boolean
+  componentsUpdating?: boolean
   componentsBundled?: boolean
   componentsError?: string
   revision: number
