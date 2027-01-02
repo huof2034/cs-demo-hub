@@ -29,14 +29,25 @@
     mirv.exec("quit")
   }
   async function start(){
-    socket=await mirv.connect_async(job.url)
-    send({type:'hello'})
+    for(let attempt=0;attempt<3;attempt++){
+      try{socket=await mirv.connect_async(job.url);break}
+      catch(err){if(attempt===2)throw err}
+    }
+    await send({type:'hello'})
+    mirv.exec("snd_mute_losefocus 0;engine_no_focus_sleep 0;fps_max 240")
+    if(job.deferred)mirv.exec("playdemo "+job.demo)
     const cancel=await socket.in.next()
     if(!done)stop("cancelled")
   }
   start().catch(()=>stop("disconnected"))
   let point=null
   const commands=globalThis.studioCommands=[]
+  let watching=true,lastId='',watchStart=false
+  if(job.mode==='review'){
+    const cmd=new AdvancedfxConCommand(()=>{watching=!watching;last=-100;send({type:'toggle',watching})})
+    cmd.register('hs_inputs','')
+    commands.push(cmd)
+  }
   if(job.author){
     for(const [action,cb] of [
       ['point',()=>{if(point)send({type:'point',key:point})}],
@@ -55,6 +66,18 @@
       const t=mirv.getDemoTick(),file=mirv.getDemoFilePath()||''
       if(t==null||t<1)return
       if(!file.toLowerCase().endsWith(job.demo.toLowerCase()))return stop('wrong demo')
+      if(job.mode==='review'){
+        if(!watchStart){watchStart=true;mirv.exec('bind F9 "hs_inputs";spec_show_xray 0;voice_modenable 0;tv_nochat 1')}
+        if(!watching)return
+        const local=mirv.getEntityFromSplitScreenPlayer(0)
+        const entity=h=>mirv.getEntityFromIndex(mirv.getHandleEntryIndex(h))
+        const observer=local&&entity(local.getPlayerPawnHandle())
+        const viewed=observer&&observer.getObserverMode()===2&&entity(observer.getObserverTargetHandle())
+        const ctrl=viewed&&entity(viewed.getPlayerControllerHandle())
+        const id=ctrl&&ctrl.isPlayerController()?String(ctrl.getSteamId()):''
+        if(t!==last||lastId!==id){last=t;lastId=id;send({type:'watch',t,id})}
+        return
+      }
       const clip=job.clips[i]
       if(!clip)return stop('')
       if(step===5){
@@ -67,6 +90,7 @@
         send({type:'seek',i,t,w:e.width,h:e.height})
         step=1;frames=0;last=-100;tries=0
         // Only this isolated movie process. Actual match movement comes from the server demo.
+        if(job.sky)mirv.exec("mirv_sky color "+job.sky.join(' ')+" 255;mirv_sky clouds color "+job.sky.join(' '))
         if(job.serverPlayback)mirv.exec("cl_demo_predict 0")
         mirv.exec("demo_gototick "+Math.max(1,clip.start-Math.ceil(job.rate*4))+";demo_resume")
         return
@@ -107,16 +131,24 @@
         send({type:'ready',i,t,slot:clip.slot})
         step=3;ended=false;frames=0;origin=null;travel=0
         const dir=job.output+'/shot'+i
-        if(i===0)mirv.exec('mirv_streams settings add ffmpeg hubFilm "-c:v '+(job.gpu?'h264_nvenc -preset p4 -b:v '+(job.fps>=120?'100M':'65M'):'libx264 -preset veryfast -crf 16')+' -pix_fmt yuv420p {QUOTE}{AFX_STREAM_PATH}/video.mp4{QUOTE}"')
+        if(i===0&&job.depth){
+          mirv.exec('mirv_streams settings add ffmpeg hubDepth "-vf {QUOTE}geq=lum=\'0.125+p(X,Y)/4096\',scale=320:180:flags=neighbor:in_range=full:out_range=full{QUOTE} -pix_fmt gray16le -f rawvideo {QUOTE}{AFX_STREAM_PATH}/depth.raw{QUOTE}"')
+          mirv.exec('mirv_streams settings add ffmpeg hubClean "-vf scale=640:360 -pix_fmt rgb24 -f rawvideo {QUOTE}{AFX_STREAM_PATH}/world.raw{QUOTE}";mirv_streams add normal world;mirv_streams edit world capture beforeUi;mirv_streams edit world settings hubClean')
+          mirv.exec("mirv_streams add normal z;mirv_streams edit z capture beforeUi;mirv_streams edit z captureType depthF;mirv_streams edit z depthChannels gray;mirv_streams edit z depthMode pyramidalLinear;mirv_streams edit z depthVal 0;mirv_streams edit z depthValMax 4096;mirv_streams edit z settings hubDepth")
+        }
+        const monitor=job.mode==='monitor'?' -vf fps=8,scale=640:360 -q:v 5 -threads 1 -update 1 -atomic_writing 1 -f image2 {QUOTE}{AFX_STREAM_PATH}/live.jpg{QUOTE}':''
+        if(i===0)mirv.exec('mirv_streams settings add ffmpeg hubFilm "-c:v '+(job.gpu?'h264_nvenc -preset p4 -b:v '+(job.fps>=120?'100M':'65M'):'libx264 -preset veryfast -crf 16')+' -pix_fmt yuv420p {QUOTE}{AFX_STREAM_PATH}/video.mp4{QUOTE}'+monitor+'"')
         mirv.exec('mirv_streams record name "'+dir+'";mirv_streams record fps '+job.fps+';mirv_streams record startMovieWav 1;mirv_streams record screen enabled 1;mirv_streams settings edit afxDefault settings hubFilm;mirv_streams record start')
       }
       if(step===3){
         frames++
+        if(t-last>=8||frames===1){last=t;send({type:'progress',i,t,frames})}
         if(clip.checkTravel && t>=clip.start+job.rate*0.25 && t<=clip.end-job.rate*0.25){
           const v=e.currentView
           if(!origin)origin={x:v.x,y:v.y}
           travel=Math.max(travel,Math.hypot(v.x-origin.x,v.y-origin.y))
         }
+        let shotView=e.currentView
         if(clip.keys.length>0){
           const keys=clip.keys
           let j=1;while(j<keys.length-1&&keys[j].tick<t)j++
@@ -128,6 +160,11 @@
             view[k]=a[k]+u*diff
           }
           e.result=view
+          shotView=view
+        }
+        if(job.reflections && shotView){
+          const v=shotView
+          send({type:'view',i,frame:frames-1,pose:[v.x,v.y,v.z,v.rX,v.rY,v.rZ,v.fov]})
         }
         if(t>=clip.end){
           if(clip.checkTravel&&origin&&travel<3){

@@ -1,3 +1,4 @@
+import { fxKey, sampleRate, cinema } from '../../shared/cinema'
 import { createHash } from 'node:crypto'
 import {
   presets,
@@ -28,6 +29,7 @@ export function takeKeys(
             : !job.created || ['pov', 'opponent'].includes(ref.angle)
               ? 'hud-v3'
               : 'camera-v4',
+          ...fxKey(p.look, job.kind === 'film' || job.kind === 'preview' ? ref.speed : 1),
           identity,
           raw,
           width,
@@ -61,13 +63,21 @@ export function projectKeys(p: EditProject, assets: DemoAsset[], available: Set<
       for (const [preset, [, , fps]] of Object.entries(presets)) {
         for (const kind of ['raw', 'film', 'angles'] as const) {
           const ref = kind === 'raw' ? { ...clip, angle: 'pov' as const, keys: [] } : clip
-          const rate = kind === 'film' && clip.speed < 1 ? Math.max(120, fps) : fps
+          const rate = sampleRate(fps, kind === 'film' ? clip.speed : 1, cinema(p.look))
           // Keep both old project takes and corrected recordings protected during storage cleanup.
           const profiles = ['current', 'server']
           if (!['pov', 'opponent'].includes(ref.angle)) profiles.push('legacy')
           for (const profile of profiles) {
             const created = profile === 'legacy' ? 0 : 1
-            for (const id of takeKeys({ kind, preset, created }, { ...p, edit }, a, h, ref, rate, profile === 'server'))
+            for (const id of takeKeys(
+              { kind, preset, created },
+              { ...p, edit },
+              a,
+              h,
+              ref,
+              rate,
+              profile === 'server',
+            ))
               if (available.has(id)) result.add(id)
           }
         }

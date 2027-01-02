@@ -1,3 +1,4 @@
+import { cinema, hasFx, sampleRate } from './cinema'
 import {
   assemble,
   presets,
@@ -79,7 +80,9 @@ export function estimate(
     if (!a) throw Error('高光关联的录像不存在，请重新选择')
     const seconds = (c.end - c.start) / a.rate
     const speed = kind === 'raw' || kind === 'angles' ? 1 : c.speed
-    const rate = speed < 1 ? Math.max(fps, 120) : fps
+    const look = cinema(p.look)
+    const rate = sampleRate(fps, speed, look)
+    if (hasFx(look)) cache += seconds * rate * 810000
     cache += seconds * Math.max(18000000, (18000000 * (height / 1440) ** 2 * rate) / 60)
     output += (seconds / Math.min(1, speed)) * (mbps * 150000 + (wav ? 260000 : 40000))
   }
@@ -87,6 +90,12 @@ export function estimate(
   return { cache: Math.ceil(cache * 2), output: Math.ceil(output) }
 }
 export function diagnose(message: string) {
+  if (/英文短路径/.test(message)) return '只需调整录制缓存位置，无需重新导入 Demo。'
+  if (/握手前|窗口出现后|加载 Demo 时退出/.test(message))
+    return '请核对 CS2 与录制组件版本。若仍退出，请反馈任务详情中的退出码、组件版本和地图。'
+  if (/录制脚本未连接|脚本连接中断|未发送就绪消息/.test(message))
+    return '请检查 HLAE 脚本加载及本机回环连接，保留任务记录。'
+  if (/加载 Demo 超时/.test(message)) return '请用普通播放确认当前 CS2 能加载该录像和地图。'
   if (/空间|ENOSPC/i.test(message)) return '检查缓存盘与输出盘的可用空间，可在存储管理中迁移缓存。'
   if (/帧|音频|音画|ffmpeg|编码|视频/i.test(message))
     return '关闭其他编码任务，检查组件后重试。已校验片段会复用。'

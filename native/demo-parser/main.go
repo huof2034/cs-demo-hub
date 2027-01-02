@@ -28,6 +28,20 @@ func id(p *c.Player) string {
 	return strconv.FormatUint(p.SteamID64, 10)
 }
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--fx" {
+		if err := processFX(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "--inputs" {
+		if err := inputs(os.Args[2], os.Args[3]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) != 2 {
 		os.Exit(2)
 	}

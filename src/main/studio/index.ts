@@ -1,3 +1,6 @@
+import { Monitor } from './monitor'
+import { replay } from './replay'
+import { cinema, modes, climates, floors } from '../../shared/cinema'
 import { hudLabel } from '../../shared/hud'
 import { personalProject, steamID } from '../../shared/players'
 import { app, dialog, safeStorage, shell, net, protocol } from 'electron'
@@ -107,6 +110,7 @@ export class Studio {
       existsSync(join(app.getPath('appData'), 'CS Demo Hub Beta', 'hub.sqlite'))
     )
   }
+  monitor = new Monitor()
   data: StudioState
   assets: Asset[]
   importing = false
@@ -187,7 +191,10 @@ export class Studio {
     this.data.status = ''
     protocol.handle('studio-media', (request) => {
       const u = new URL(request.url)
-      const file = this.data.jobs.find((j) => j.id === u.hostname)?.files[Number(u.pathname.slice(1))]
+      const file =
+        u.hostname === 'monitor'
+          ? this.monitor.resolve(u.pathname.slice(1))
+          : this.data.jobs.find((j) => j.id === u.hostname)?.files[Number(u.pathname.slice(1))]
       if (!file || extname(file) !== '.mp4') return new Response(null, { status: 404 })
       const range = request.headers.get('range')
       return net.fetch(pathToFileURL(file).href, { headers: range ? { range } : {} })
@@ -245,6 +252,7 @@ export class Studio {
     }
   }
   close() {
+    void this.monitor.close()
     this.disposed = true
     clearInterval(this.scan)
     this.bridge?.close()
@@ -403,6 +411,7 @@ export class Studio {
       )
     )
       throw Error('对手视角必须从第一次击杀之前开始，请调整入点或切换选手视角')
+    const look = cinema(p.look)
     const plan = estimate(p, this.assets, preset, kind, wav)
     const [freeCache, freeOut] = await Promise.all([space(this.root), space(this.data.output)])
     const common = parse(this.root).root.toLowerCase() === parse(this.data.output).root.toLowerCase()
@@ -421,6 +430,13 @@ export class Studio {
           p.edit.clips.length +
           ' 段 · ' +
           preset +
+          '\n' +
+          modes[look.mode] +
+          ' · ' +
+          climates[look.climate] +
+          ' · ' +
+          floors[look.floor] +
+          (look.inputs ? ' · 键鼠记录' : '') +
           '\n' +
           hudLabel(p.edit) +
           '\n预计缓存峰值 ' +
@@ -478,6 +494,7 @@ export class Studio {
         'snapshot',
         j.id,
       )!
+      await this.monitor.reset(j.id, this.root).catch(() => {})
       j.message = await render(
         j,
         p,
@@ -493,6 +510,7 @@ export class Studio {
           j.message = s
           this.save()
         },
+        this.monitor,
       )
       j.status = '完成'
     } catch (e) {
@@ -639,14 +657,7 @@ export class Studio {
       ]
         .filter(Boolean)
         .join(' · ')
-      return (
-        index +
-        1 +
-        '. ' +
-        ((cut.end - cut.start) / fps).toFixed(1) +
-        ' 秒' +
-        (meta ? ' · ' + meta : '')
-      )
+      return index + 1 + '. ' + ((cut.end - cut.start) / fps).toFixed(1) + ' 秒' + (meta ? ' · ' + meta : '')
     })
     return [
       target === 'jianying'
@@ -681,9 +692,10 @@ export class Studio {
     }
     const project = snapshot?.p ?? this.project
     const requested = typeof v.name === 'string' ? v.name.trim() : ''
-    const name = target === 'jianying'
-      ? nextDraftName(project.name, requested)
-      : requested || (project.name + ' · 达芬奇').slice(0, 80)
+    const name =
+      target === 'jianying'
+        ? nextDraftName(project.name, requested)
+        : requested || (project.name + ' · 达芬奇').slice(0, 80)
     const nameProblem = editorNameError(name)
     if (nameProblem) throw Error(nameProblem)
     this.editorBusy = true
@@ -719,8 +731,10 @@ export class Studio {
           cuts = await directCuts(
             baseCuts,
             sources[0].fps,
-            sanitize(request, this.assets.flatMap((asset) => Object.values(asset.players).map((player) => player.name))) ||
-              '优先保留完整的击杀动作和残局，按节奏排列，删除无用等待。',
+            sanitize(
+              request,
+              this.assets.flatMap((asset) => Object.values(asset.players).map((player) => player.name)),
+            ) || '优先保留完整的击杀动作和残局，按节奏排列，删除无用等待。',
             this.ai.signal,
           )
         } finally {
@@ -752,7 +766,7 @@ export class Studio {
       }
       this.save(target === 'jianying' ? '正在写入剪映草稿' : '正在写入达芬奇时间线')
       if (target === 'jianying') {
-        const {adjusted} = await installDraft(join(this.root, 'Editor'), name, sources, cuts)
+        const { adjusted } = await installDraft(join(this.root, 'Editor'), name, sources, cuts)
         this.data.lastDraft = name
         this.save('已写入剪映草稿「' + name + '」，正在尝试打开')
         const opened = await tryOpenDraft(name)
@@ -760,7 +774,7 @@ export class Studio {
           (opened.opened
             ? '已创建并打开剪映草稿「' + name + '」'
             : '已创建剪映草稿「' + name + '」，未自动打开：' + opened.message.slice(0, 160)) +
-          (adjusted ? ' · 按剪映时长对齐，' + adjusted + ' 段末尾各缩短 1 帧' : ''),
+            (adjusted ? ' · 按剪映时长对齐，' + adjusted + ' 段末尾各缩短 1 帧' : ''),
         )
       } else {
         const result = await installResolve(name, sources, cuts)
@@ -791,6 +805,55 @@ export class Studio {
     if (this.editorBusy && !['state', 'editor', 'cancelAI'].includes(command))
       throw Error('剪辑软件工程处理中，请稍候')
     switch (command) {
+      case 'monitor':
+        return this.monitor.snapshot(v.offset)
+      case 'look': {
+        if (p.revision !== v.rev || p.id !== v.id) throw Error('项目已变化，请重试')
+        const next = cinema(v.look)
+        p.look = next
+        p.revision++
+        if (v.name && typeof v.name === 'string') {
+          const name = v.name.trim().slice(0, 25)
+          if (name)
+            s.looks = [{ name, value: next }, ...(s.looks ?? []).filter((x) => x.name !== name)].slice(0, 30)
+        }
+        break
+      }
+      case 'removeLook':
+        s.looks = s.looks?.filter((x) => x.name !== v.name)
+        break
+      case 'replay': {
+        if (this.busy || !installed(this.tools)) throw Error('需要工坊组件就绪且没有录制任务')
+        const file = this.db.tasks.flatMap((t) => t.files).find((f) => f.id === v.id)
+        if (!file || !existsSync(file.path)) throw Error('录像已移动')
+        if (
+          !(await this.confirm(
+            '进入专业复盘？',
+            '专用离线 CS2 中按 F9 切换键鼠显示。按键代表游戏动作，无法确认物理键位。缺失数据留空。退出游戏即可结束复盘。',
+          ))
+        )
+          break
+        if ((await gameRunning()) || this.busy) throw Error('请先退出已有 CS2')
+        this.busy = true
+        this.abort = new AbortController()
+        try {
+          await replay(
+            file.path,
+            this.db.settings,
+            this.scripts,
+            this.root,
+            this.tools,
+            this.abort.signal,
+            (msg) => this.save(msg),
+          )
+        } finally {
+          this.busy = false
+          this.abort = undefined
+          this.save('复盘已结束')
+          void this.pump()
+        }
+        break
+      }
       case 'saveStyle': {
         const name = String(v.name || '')
           .trim()

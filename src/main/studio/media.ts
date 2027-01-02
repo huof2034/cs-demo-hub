@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { join, basename } from 'node:path'
+import { join, basename, dirname } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, writeFile, rm, rename, stat } from 'node:fs/promises'
@@ -11,10 +11,10 @@ export async function hash(path: string) {
   for await (const chunk of createReadStream(path)) h.update(chunk)
   return h.digest('hex')
 }
-export async function run(exe: string, args: string[], signal?: AbortSignal) {
+export async function run(exe: string, args: string[], signal?: AbortSignal, cwd?: string) {
   try {
     return (
-      await exec(exe, args, { windowsHide: true, maxBuffer: 128 * 1024 ** 2, signal, encoding: 'utf8' })
+      await exec(exe, args, { cwd, windowsHide: true, maxBuffer: 128 * 1024 ** 2, signal, encoding: 'utf8' })
     ).stdout
   } catch (e: any) {
     throw Error(
@@ -174,7 +174,15 @@ export async function nvenc(ff: string, signal?: AbortSignal) {
 }
 export async function compose(
   ff: string,
-  parts: { video: string; audio: string; start: number; duration: number; speed: number; ramp?: boolean }[],
+  parts: {
+    overlay?: string
+    video: string
+    audio: string
+    start: number
+    duration: number
+    speed: number
+    ramp?: boolean
+  }[],
   output: string,
   opts: { gpu: boolean; params: number[]; music?: string; title?: string; uncut?: boolean; edit: Edit },
   signal?: AbortSignal,
@@ -184,6 +192,7 @@ export async function compose(
   const args = ['-v', 'error', '-nostdin', '-filter_complex_threads', '4'],
     filters: string[] = [],
     lines: string[] = []
+  const aux = new Map<string, string>()
   let total = 0
   for (const [i, p] of parts.entries()) {
     const dur = mappedSeconds(p.duration, p.duration, p.speed, p.ramp)
@@ -228,10 +237,13 @@ export async function compose(
     total += dur
     for (const file of [p.video, p.audio])
       args.push('-threads', '2', '-ss', String(p.start), '-t', String(p.duration), '-i', file)
+    const file = randomUUID() + '.ass'
+    if (p.overlay) aux.set(file, p.overlay)
     filters.push(
       '[' +
         2 * i +
         ':v]' +
+        (p.overlay ? 'setpts=PTS-STARTPTS,ass=' + file + ',' : '') +
         pts +
         ',scale=' +
         w +
@@ -300,6 +312,7 @@ export async function compose(
     : ['-c:v', 'libx264', '-preset', 'veryfast']
   const tmp = output + '.' + randomUUID() + '.partial.mp4'
   try {
+    for (const [file, content] of aux) await writeFile(join(dirname(tmp), file), content, { flag: 'wx' })
     await writeFile(tmp + '.filter', filters.join(';'))
     await run(
       join(ff, 'ffmpeg.exe'),
@@ -326,11 +339,12 @@ export async function compose(
         tmp,
       ],
       signal,
+      dirname(tmp),
     )
     await verify(ff, tmp, fps, w, h, total, signal)
     await rename(tmp, output)
   } finally {
-    for (const file of [tmp + '.filter', tmp]) {
+    for (const file of [tmp + '.filter', tmp, ...[...aux.keys()].map((file) => join(dirname(tmp), file))]) {
       for (let n = 0; n < 10; n++) {
         try {
           await rm(file, { force: true })

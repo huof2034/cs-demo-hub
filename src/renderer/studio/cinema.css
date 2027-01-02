@@ -1,0 +1,110 @@
+.cinemaBox {
+  margin: 10px 0 14px;
+  padding: 14px 16px;
+  border: 1px solid #ffffff19;
+  border-radius: 12px;
+  background: #12161b63;
+}
+.cinemaLine,
+.cinemaModes,
+.cinemaLine label,
+.cinemaLive {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cinemaLine {
+  gap: 10px 18px;
+  min-width: 0;
+}
+.cinemaLine + .cinemaLine:not(:empty) {
+  margin-top: 12px;
+}
+.cinemaLine label,
+.cinemaSliders label {
+  color: #d5d9dd;
+  font-size: 13px;
+  gap: 6px;
+}
+.cinemaLine .cinemaMore {
+  margin-left: auto;
+}
+.cinemaModes {
+  padding: 3px;
+  gap: 2px;
+  background: #101317a8;
+  border-radius: 9px;
+}
+.cinemaModes button {
+  background: none;
+  border-color: transparent;
+}
+.cinemaBox button[aria-pressed='true'],
+.cinemaMore[aria-expanded='true'] {
+  background: #f1ae661f;
+  border-color: #ffc08345;
+  color: #ffca8a;
+}
+.cinemaBox p,
+.cinemaBox small {
+  font-size: 12px;
+  line-height: 1.6;
+  color: #a9b1bc;
+}
+.cinemaBox p {
+  margin: 9px 0;
+}
+.cinemaSliders {
+  border-top: 1px solid #ffffff13;
+  margin: 13px 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px 22px;
+  padding-top: 13px;
+}
+.cinemaSliders input[type='range'] {
+  width: 100%;
+  display: block;
+  accent-color: #f3b473;
+  margin: 6px 0 0;
+  height: 14px;
+  padding: 0;
+}
+.cinemaSliders strong {
+  float: right;
+  color: #f6c89b;
+  font-variant-numeric: tabular-nums;
+}
+.cinemaLive img,
+.cinemaLive video {
+  background: #090a0c;
+  object-fit: contain;
+  width: min(48%, 640px);
+  aspect-ratio: 16/9;
+  border-radius: 8px;
+}
+.cinemaLive > div {
+  flex: 1;
+  min-width: 210px;
+}
+.cinemaLine span {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+.cinemaLine button {
+  overflow-wrap: anywhere;
+}
+.demo-file .reviewBtn {
+  white-space: nowrap;
+}
+@media (max-width: 1150px) {
+  .library-list .demo-file {
+    gap: 8px;
+    padding: 12px;
+  }
+  .library-list .demo-file button {
+    padding-inline: 9px;
+  }
+}

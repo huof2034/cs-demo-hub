@@ -146,6 +146,7 @@ export type Edit = {
 }
 export type Music = { name: string; peaks: number[]; beats: number[]; duration: number; bpm: number }
 export type EditProject = {
+  look?: import('./cinema').Cinema
   id: string
   name: string
   assets: string[]
@@ -176,6 +177,7 @@ export type AIProfile = {
   secret?: boolean
 }
 export type RecordingJob = {
+  notes?: string[]
   captureVersion?: number
   created?: number
   revision?: number
@@ -190,6 +192,7 @@ export type RecordingJob = {
   wav: boolean
 }
 export type StudioState = {
+  looks?:{name:string;value:import('./cinema').Cinema}[]
   lastDraft?: string
   styles?: import('./production').SavedStyle[]
   paused?: boolean

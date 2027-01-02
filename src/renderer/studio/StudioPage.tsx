@@ -1,3 +1,4 @@
+import {CaptureSettings,Viewfinder} from './Cinema'
 import { draftName } from '../../shared/editor-name'
 import { Storage } from './Storage'
 import { directions, styled, type Style, estimate } from '../../shared/production'
@@ -1175,6 +1176,8 @@ export function StudioPage({
               <div className="hsrow">
                 <h2>导出当前时间线</h2>
               </div>
+              <CaptureSettings key={p.id} p={p} s={s} act={act}/>
+              <Viewfinder s={s}/>
               <div className="proposal">
                 <div>
                   <strong>
@@ -1384,6 +1387,7 @@ export function StudioPage({
                     )}
                   </div>
                   <p>{j.message}</p>
+                  {j.notes?.map(n=><small style={{display:'block'}} key={n}>{n}</small>)}
                   <progress max={1} value={j.progress} />
                 </div>
               ))}
